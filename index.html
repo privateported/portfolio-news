@@ -1,4 +1,4 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="th">
 <head>
     <meta charset="UTF-8">
@@ -1010,79 +1010,339 @@ let isWidgetVisible = true;
    MULTI-LAYER PROXY & NETWORK HELPERS
    Tries fast, reliable CORS proxies in order
 ══════════════════════════════════════════ */
-const CORS_PROXIES = [
-    url => `https://corsproxy.io/?url=${encodeURIComponent(url)}`,
-    url => `https://cors.isteed.cc/${url}`,
-    url => `https://proxy.cors.sh/${url}`,
-    url => `https://cors-anywhere.fly.dev/${url}`,
-    url => `https://api.allorigins.win/raw?url=${encodeURIComponent(url)}`,
-    url => `https://api.codetabs.com/v1/proxy?quest=${encodeURIComponent(url)}`
+const CORS_PROXIES = []; // Deprecated: migrated to 100% Zero-CORS Native Endpoints (v46)
+
+let serverMarketSnapshot = null;
+let tvQuoteCache = {};
+
+// Clean up legacy stale localStorage caches once
+try {
+    localStorage.removeItem('pnws_macro_live_state_v5');
+    localStorage.removeItem('pnws_sp500_ema200_v1');
+} catch (e) {}
+
+async function loadServerMarketSnapshot(force = false) {
+    if (serverMarketSnapshot && !force) return serverMarketSnapshot;
+    try {
+        const bust = force ? Date.now() : Math.floor(Date.now() / 300000);
+        const r = await fetch(`./live-market-data.json?t=${bust}`, force ? { cache: 'no-store' } : {});
+        if (r.ok) {
+            serverMarketSnapshot = await r.json();
+            return serverMarketSnapshot;
+        }
+    } catch (e) {}
+    return serverMarketSnapshot;
+}
+
+function isCryptoPair(sym) {
+    if (!sym) return false;
+    return /^[A-Z0-9]{2,10}-USD$/i.test(sym) || /^[A-Z0-9]{2,10}USDT$/i.test(sym);
+}
+
+function toBinanceSymbol(sym) {
+    const up = String(sym || '').trim().toUpperCase();
+    if (up === 'XAUUSD' || up === 'XAU/USD' || up === 'GC=F') return 'PAXGUSDT';
+    if (up.endsWith('-USD')) return up.replace('-USD', 'USDT');
+    if (up.endsWith('USDT')) return up;
+    return up + 'USDT';
+}
+
+function toTvStockName(sym) {
+    const up = String(sym || '').trim().toUpperCase();
+    if (up.endsWith('.BK')) return up.slice(0, -3);
+    const cls = up.match(/^([A-Z]{1,5})-([A-Z])$/);
+    if (cls) return `${cls[1]}.${cls[2]}`;
+    return up;
+}
+
+function toCnbcSymbol(sym) {
+    const up = String(sym || '').trim().toUpperCase();
+    const map = {
+        'USDTHB=X': 'THB=',
+        'USDTHB': 'THB=',
+        'USD/THB': 'THB=',
+        '^TNX': 'US10Y',
+        'DX-Y.NYB': '.DXY',
+        '^VIX': '.VIX',
+        'CL=F': '@CL.1',
+        '^GSPC': '.SPX',
+        'XAUUSD': '@GC.1',
+        'GC=F': '@GC.1'
+    };
+    if (map[up]) return map[up];
+    const cls = up.match(/^([A-Z]{1,5})-([A-Z])$/);
+    if (cls) return `${cls[1]}.${cls[2]}`;
+    return up;
+}
+
+const TV_SCAN_COLS = [
+    'name', 'description', 'close', 'change', 'change_abs',
+    'RSI', 'SMA20', 'SMA50', 'SMA100', 'SMA200', 'EMA200',
+    'MACD.macd', 'MACD.signal',
+    'High.1M', 'Low.1M', 'High.3M', 'Low.3M',
+    'Perf.W', 'Perf.1M', 'Perf.3M', 'Perf.6M', 'Perf.Y', 'open', 'volume'
 ];
 
-async function fetchWithProxy(targetUrl, timeoutMs = 6000) {
-    for (const getProxyUrl of CORS_PROXIES) {
-        try {
-            const proxyUrl = getProxyUrl(targetUrl);
-            const timeout = new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), timeoutMs));
-            const r = await Promise.race([fetch(proxyUrl), timeout]);
-            if (r && r.ok) {
-                const text = await r.text();
-                if (text && (text.includes('<rss') || text.includes('<channel') || text.includes('<feed') || (!text.includes('<!DOCTYPE') && !text.includes('<html')))) {
-                    return text;
-                }
-            }
-        } catch (e) { /* try next proxy */ }
+function buildTechFromTvRow(d, tvTicker) {
+    const name = d[0];
+    const description = d[1] || name;
+    const close = d[2] != null ? Number(d[2]) : null;
+    if (close == null || Number.isNaN(close)) return null;
+
+    const changePct = d[3] != null ? Number(d[3]) : 0;
+    const change = d[4] != null ? Number(d[4]) : 0;
+    const prevClose = (close - change) > 0 ? (close - change) : close;
+    const rsi = d[5] != null ? Number(d[5]) : null;
+    const ma20 = d[6] != null ? Number(d[6]) : null;
+    const ma50 = d[7] != null ? Number(d[7]) : null;
+    const ma100 = d[8] != null ? Number(d[8]) : null;
+    const ma200 = d[9] != null ? Number(d[9]) : null;
+    const ema200 = d[10] != null ? Number(d[10]) : null;
+    const macdLine = d[11] != null ? Number(d[11]) : null;
+    const signalLine = d[12] != null ? Number(d[12]) : null;
+    const macd = (macdLine != null && signalLine != null)
+        ? { macdLine, signalLine, hist: macdLine - signalLine }
+        : null;
+
+    const resist30 = d[13] != null ? Number(d[13]) : close * 1.03;
+    const support30 = d[14] != null ? Number(d[14]) : close * 0.97;
+    const resist90 = d[15] != null ? Number(d[15]) : Math.max(resist30, close * 1.06);
+    const support90 = d[16] != null ? Number(d[16]) : Math.min(support30, close * 0.94);
+
+    let techScore = 0;
+    if (rsi !== null) {
+        if (rsi < 40) techScore += 2;
+        else if (rsi > 65) techScore -= 2;
     }
-    return null;
+    if (ma20 && close > ma20) techScore++;
+    if (ma50 && close > ma50) techScore++;
+    if (ma100 && close > ma100) techScore++;
+    if (ma200 && close > ma200) techScore++;
+    if (ma20 && ma50 && ma20 > ma50) techScore++;
+    if (ma20 && ma50 && ma20 < ma50) techScore--;
+
+    return {
+        tvTicker: tvTicker || name,
+        tvName: name,
+        description,
+        regularPrice: close,
+        lastClose: close,
+        prevClose,
+        change,
+        changePct,
+        rsi,
+        ma20,
+        ma50,
+        ma100,
+        ma200,
+        ema200,
+        macd,
+        support30,
+        resist30,
+        support90,
+        resist90,
+        techScore,
+        perf: {
+            w: d[17] != null ? Number(d[17]) : null,
+            m1: d[18] != null ? Number(d[18]) : null,
+            m3: d[19] != null ? Number(d[19]) : null,
+            m6: d[20] != null ? Number(d[20]) : null,
+            y1: d[21] != null ? Number(d[21]) : null
+        },
+        open: d[22] != null ? Number(d[22]) : close
+    };
 }
 
-async function fetchJsonWithProxy(targetUrl, timeoutMs = 6000) {
-    for (const getProxyUrl of CORS_PROXIES) {
-        try {
-            const proxyUrl = getProxyUrl(targetUrl);
-            const timeout = new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), timeoutMs));
-            const r = await Promise.race([fetch(proxyUrl), timeout]);
-            if (r && r.ok) {
-                const text = await r.text();
-                const trimmed = text ? text.trim() : '';
-                if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
-                    try {
-                        const json = JSON.parse(trimmed);
-                        return json;
-                    } catch (e) {}
-                }
-            }
-        } catch (e) { /* try next proxy */ }
-    }
-    return null;
-}
-
-async function fetchXmlWithProxy(targetUrl) {
-    const text = await fetchWithProxy(targetUrl);
-    if (text) return text;
-    throw new Error('All proxies failed');
-}
-
-function parseRssXml(xmlText) {
+async function tvScanMarket(market, rawSymbols = [], fullTickers = [], timeoutMs = 7000) {
+    const out = {};
     try {
-        const parser = new DOMParser();
-        const doc = parser.parseFromString(xmlText, 'text/xml');
-        if (doc.querySelector('parsererror')) return [];
-        return Array.from(doc.querySelectorAll('item')).map(item => ({
-            title  : (item.querySelector('title')   || {}).textContent || '',
-            link   : (item.querySelector('link')    || {}).textContent || '#',
-            pubDate: (item.querySelector('pubDate') || {}).textContent || '',
-            source : (item.querySelector('source')  || item.querySelector('author') || {}).textContent || '',
-        }));
-    } catch(e) { return []; }
+        let payload;
+        const nameToOrig = {};
+        if (fullTickers && fullTickers.length > 0) {
+            payload = {
+                symbols: { tickers: fullTickers },
+                columns: TV_SCAN_COLS
+            };
+        } else {
+            const tvNames = [];
+            rawSymbols.forEach(orig => {
+                const tvN = toTvStockName(orig);
+                if (!nameToOrig[tvN]) nameToOrig[tvN] = [];
+                nameToOrig[tvN].push(orig);
+                if (!tvNames.includes(tvN)) tvNames.push(tvN);
+            });
+            if (tvNames.length === 0) return out;
+            payload = {
+                filter: [
+                    tvNames.length === 1
+                        ? { left: 'name', operation: 'equal', right: tvNames[0] }
+                        : { left: 'name', operation: 'in_range', right: tvNames }
+                ],
+                options: { lang: 'en' },
+                columns: TV_SCAN_COLS,
+                sort: { sortBy: 'volume', sortOrder: 'desc' }
+            };
+        }
+
+        const timeout = new Promise((_, rej) => setTimeout(() => rej(new Error('tv-timeout')), timeoutMs));
+        const r = await Promise.race([
+            fetch(`https://scanner.tradingview.com/${market}/scan`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
+                body: JSON.stringify(payload)
+            }),
+            timeout
+        ]);
+        if (!r || !r.ok) return out;
+        const json = await r.json();
+        const rows = Array.isArray(json?.data) ? json.data : [];
+
+        for (const row of rows) {
+            if (!row || !Array.isArray(row.d)) continue;
+            const parsed = buildTechFromTvRow(row.d, row.s);
+            if (!parsed) continue;
+
+            if (fullTickers && fullTickers.length > 0) {
+                out[row.s] = parsed;
+                out[parsed.tvName] = parsed;
+            } else {
+                const origList = nameToOrig[parsed.tvName] || [parsed.tvName];
+                origList.forEach(origSym => {
+                    if (!out[origSym]) {
+                        out[origSym] = parsed;
+                        tvQuoteCache[origSym] = parsed;
+                        techCache[origSym] = parsed;
+                    }
+                });
+            }
+        }
+    } catch (e) {}
+    return out;
+}
+
+function parseCleanNum(val) {
+    if (val === null || val === undefined || val === '') return null;
+    const cleaned = String(val).replace(/[,%+\s]/g, '');
+    const n = parseFloat(cleaned);
+    return Number.isNaN(n) ? null : n;
+}
+
+async function cnbcFetchQuotes(symbols = [], timeoutMs = 6500) {
+    const out = {};
+    if (!symbols.length) return out;
+    try {
+        const cnbcToOrig = {};
+        const cnbcSyms = [];
+        symbols.forEach(orig => {
+            const cs = toCnbcSymbol(orig);
+            if (!cnbcToOrig[cs]) cnbcToOrig[cs] = [];
+            cnbcToOrig[cs].push(orig);
+            if (!cnbcSyms.includes(cs)) cnbcSyms.push(cs);
+        });
+        const url = `https://quote.cnbc.com/quote-html-webservice/restQuote/symbolType/symbol?symbols=${encodeURIComponent(cnbcSyms.join('|'))}&requestMethod=itv&noform=1&partnerId=2&fund=1&exthrs=1&output=json`;
+        const timeout = new Promise((_, rej) => setTimeout(() => rej(new Error('cnbc-timeout')), timeoutMs));
+        const r = await Promise.race([fetch(url), timeout]);
+        if (!r || !r.ok) return out;
+        const d = await r.json();
+        let quotes = d?.FormattedQuoteResult?.FormattedQuote;
+        if (!quotes) return out;
+        if (!Array.isArray(quotes)) quotes = [quotes];
+
+        quotes.forEach(q => {
+            if (!q || (q.code != null && Number(q.code) !== 0)) return;
+            const price = parseCleanNum(q.last);
+            if (price == null || price <= 0) return;
+            const prevClose = parseCleanNum(q.previous_day_closing) || price;
+            let change = parseCleanNum(q.change);
+            if (change == null) change = price - prevClose;
+            else if (String(q.change).trim().startsWith('-')) change = -Math.abs(change);
+            let changePct = parseCleanNum(q.change_pct);
+            if (changePct == null) changePct = prevClose ? ((price - prevClose) / prevClose) * 100 : 0;
+            else if (String(q.change_pct).trim().startsWith('-')) changePct = -Math.abs(changePct);
+
+            const origList = cnbcToOrig[q.symbol] || [q.symbol];
+            origList.forEach(origSym => {
+                out[origSym] = {
+                    symbol: origSym,
+                    name: q.name || q.altName || q.shortName || origSym,
+                    price,
+                    prevClose,
+                    change,
+                    changePct
+                };
+            });
+        });
+    } catch (e) {}
+    return out;
+}
+
+function fmtCnbcTimestamp(dateObj, endOfDay = false) {
+    const yyyy = dateObj.getUTCFullYear();
+    const mm = String(dateObj.getUTCMonth() + 1).padStart(2, '0');
+    const dd = String(dateObj.getUTCDate()).padStart(2, '0');
+    return `${yyyy}${mm}${dd}${endOfDay ? '235959' : '000000'}`;
+}
+
+async function cnbcFetchBars(symbol, period = '5D', timeoutMs = 8000) {
+    try {
+        const cnbcSym = toCnbcSymbol(symbol);
+        const now = new Date();
+        const endDate = new Date(now.getTime() + 86400 * 1000);
+        const cfgMap = {
+            '1D': { barInt: '5M',  daysBack: 6   },
+            '5D': { barInt: '30M', daysBack: 10  },
+            '1M': { barInt: '1D',  daysBack: 35  },
+            '3M': { barInt: '1D',  daysBack: 95  },
+            '6M': { barInt: '1D',  daysBack: 186 },
+            '1Y': { barInt: '1D',  daysBack: 375 }
+        };
+        const cfg = cfgMap[period] || cfgMap['5D'];
+        const startDate = new Date(now.getTime() - cfg.daysBack * 86400 * 1000);
+        const url = `https://ts-api.cnbc.com/harmony/app/bars/${encodeURIComponent(cnbcSym)}/${cfg.barInt}/${fmtCnbcTimestamp(startDate, false)}/${fmtCnbcTimestamp(endDate, true)}/adjusted/EST5EDT.json`;
+
+        const timeout = new Promise((_, rej) => setTimeout(() => rej(new Error('bars-timeout')), timeoutMs));
+        const r = await Promise.race([fetch(url), timeout]);
+        if (!r || !r.ok) return [];
+        const d = await r.json();
+        let rawBars = d?.barData?.priceBars;
+        if (!Array.isArray(rawBars) || rawBars.length === 0) return [];
+
+        let parsed = rawBars.map(b => ({
+            open: parseCleanNum(b.open),
+            high: parseCleanNum(b.high),
+            low: parseCleanNum(b.low),
+            close: parseCleanNum(b.close),
+            tsMs: Number(b.tradeTimeinMills) || Date.now(),
+            dayKey: String(b.tradeTime || '').slice(0, 8)
+        })).filter(b => b.close != null && b.high != null && b.low != null);
+
+        if (!parsed.length) return [];
+
+        if (period === '1D') {
+            const lastDay = parsed[parsed.length - 1].dayKey;
+            if (lastDay) {
+                const daySlice = parsed.filter(b => b.dayKey === lastDay);
+                if (daySlice.length >= 3) parsed = daySlice;
+            }
+        } else if (period === '5D') {
+            const uniqueDays = [...new Set(parsed.map(b => b.dayKey).filter(Boolean))];
+            const keepDays = new Set(uniqueDays.slice(-5));
+            if (keepDays.size > 0) {
+                const fiveSlice = parsed.filter(b => keepDays.has(b.dayKey));
+                if (fiveSlice.length >= 5) parsed = fiveSlice;
+            }
+        }
+        return parsed;
+    } catch (e) {
+        return [];
+    }
 }
 
 async function fetchTicker(symbol) {
     const isThai = symbol.endsWith('.BK');
-    const region  = isThai ? 'TH&lang=th-TH' : 'US&lang=en-US';
+    const region = isThai ? 'TH&lang=th-TH' : 'US&lang=en-US';
 
-    /* safe fetch with timeout — compatible with ALL browsers (no AbortSignal needed) */
-    const safeFetchJson = async (url, ms = 5000) => {
+    const safeFetchJson = async (url, ms = 5500) => {
         try {
             const timeout = new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), ms));
             const r = await Promise.race([fetch(url), timeout]);
@@ -1093,77 +1353,39 @@ async function fetchTicker(symbol) {
 
     let items = [];
 
-    /* ── 1. For non-Thai stocks: Try Yahoo Finance Search API via Multi-Proxy (fast & robust) ── */
-    if (!isThai) {
-        try {
-            const yfSearchUrl = `https://query2.finance.yahoo.com/v1/finance/search?q=${encodeURIComponent(symbol)}`;
-            const d = await fetchJsonWithProxy(yfSearchUrl, 4000);
-            if (d && d.news && d.news.length > 0) {
-                items = d.news.map(item => ({
-                    title: item.title || '',
-                    link: item.link || '#',
-                    author: item.publisher || 'Yahoo Finance',
-                    pubDate: item.providerPublishTime ? new Date(item.providerPublishTime * 1000) : null
-                }));
-            }
-        } catch(e) {
-            console.warn(`[${symbol}] Yahoo search news failed, falling back to RSS`);
-        }
-    }
-
-    /* ── 2. Yahoo Finance RSS via rss2json (as fallback for US, or if search failed) ── */
-    if (items.length === 0 && !isThai) {
-        const yahooRss = `https://feeds.finance.yahoo.com/rss/2.0/headline?s=${symbol}&region=${region}`;
+    /* ── 1. Yahoo Finance RSS via rss2json (Native CORS: ACAO = origin) ── */
+    if (!isThai && symbol !== 'GC=F' && symbol !== 'XAUUSD' && symbol !== 'USDTHB=X') {
+        const cleanSym = toTvStockName(symbol).replace('.', '-');
+        const yahooRss = `https://feeds.finance.yahoo.com/rss/2.0/headline?s=${encodeURIComponent(cleanSym)}&region=${region}`;
         const yahooData = await safeFetchJson(
-            `https://api.rss2json.com/v1/api.json?rss_url=${encodeURIComponent(yahooRss)}&count=10`,
-            4000
+            `https://api.rss2json.com/v1/api.json?rss_url=${encodeURIComponent(yahooRss)}`,
+            5000
         );
         if (yahooData?.status === 'ok' && yahooData.items?.length > 0) {
             items = yahooData.items;
         }
     }
 
-    /* ── 3. Google News RSS via rss2json (for Thai stocks, or as secondary fallback) ── */
+    /* ── 2. Google News RSS via rss2json (for Thai stocks, Gold, FX, or fallback) ── */
     if (items.length === 0) {
         let rawQ = isThai ? `${symbol.replace('.BK','')} หุ้น` : `${symbol} stock news`;
-        if (symbol === 'GC=F') {
-            rawQ = 'ราคาทองคำ Gold Spot';
+        if (symbol === 'GC=F' || symbol === 'XAUUSD') {
+            rawQ = 'ราคาทองคำ Gold Spot XAUUSD';
         } else if (symbol === 'USDTHB=X') {
             rawQ = 'ค่าเงินบาท USD THB';
         }
-        const gl   = (isThai || symbol === 'GC=F' || symbol === 'USDTHB=X') ? 'TH' : 'US';
-        const hl   = (isThai || symbol === 'GC=F' || symbol === 'USDTHB=X') ? 'th' : 'en';
-        const ceid = (isThai || symbol === 'GC=F' || symbol === 'USDTHB=X') ? 'TH:th' : 'US:en';
+        const useTh = (isThai || symbol === 'GC=F' || symbol === 'XAUUSD' || symbol === 'USDTHB=X');
+        const gl   = useTh ? 'TH' : 'US';
+        const hl   = useTh ? 'th' : 'en';
+        const ceid = useTh ? 'TH:th' : 'US:en';
         const gRss = `https://news.google.com/rss/search?q=${encodeURIComponent(rawQ)}&hl=${hl}&gl=${gl}&ceid=${ceid}`;
         const gData = await safeFetchJson(
-            `https://api.rss2json.com/v1/api.json?rss_url=${encodeURIComponent(gRss)}&count=10`,
-            4000
+            `https://api.rss2json.com/v1/api.json?rss_url=${encodeURIComponent(gRss)}`,
+            5500
         );
         if (gData?.status === 'ok' && gData.items?.length > 0) {
             items = gData.items;
         }
-    }
-
-    /* ── 4. Last resort: Multi-Proxy + client-side XML parser ── */
-    if (items.length === 0) {
-        try {
-            let rawQ = isThai ? `${symbol.replace('.BK','')} หุ้น` : `${symbol} stock`;
-            if (symbol === 'GC=F') {
-                rawQ = 'ราคาทองคำ Gold Spot';
-            } else if (symbol === 'USDTHB=X') {
-                rawQ = 'ค่าเงินบาท USD THB';
-            }
-            const gl   = (isThai || symbol === 'GC=F' || symbol === 'USDTHB=X') ? 'TH' : 'US';
-            const hl   = (isThai || symbol === 'GC=F' || symbol === 'USDTHB=X') ? 'th' : 'en';
-            const ceid = (isThai || symbol === 'GC=F' || symbol === 'USDTHB=X') ? 'TH:th' : 'US:en';
-            const gRss = `https://news.google.com/rss/search?q=${encodeURIComponent(rawQ)}&hl=${hl}&gl=${gl}&ceid=${ceid}`;
-            const xml  = await fetchXmlWithProxy(gRss);
-            if (xml) {
-                items = parseRssXml(xml).map(p => ({
-                    title: p.title, link: p.link, author: p.source, pubDate: p.pubDate,
-                }));
-            }
-        } catch(e) { console.warn(`[${symbol}] All news sources exhausted`); }
     }
 
     if (items.length > 0) {
@@ -1196,6 +1418,8 @@ async function fetchAll(forceRefresh=false) {
     renderGrid();
     renderSummaryTable();
 
+    await fetchPrices();
+
     const pending = tickers.filter(t => !(t.symbol in cache));
     const total   = pending.length;
     let   done    = 0;
@@ -1207,7 +1431,7 @@ async function fetchAll(forceRefresh=false) {
         await Promise.all(chunk.map(async t => {
             const [news, tech] = await Promise.all([
                 fetchTicker(t.symbol),
-                fetchTechnicals(t.symbol),
+                techCache[t.symbol] ? Promise.resolve(techCache[t.symbol]) : fetchTechnicals(t.symbol),
             ]);
             cache[t.symbol] = news;
             if (tech) techCache[t.symbol] = tech;
@@ -1218,7 +1442,6 @@ async function fetchAll(forceRefresh=false) {
     }
 
     persistCache();
-    await fetchPrices(); // Fetch stock prices in background
     fetchMacroData();
     fetchMacroCalendar();
     fetchMacroDrivers();
@@ -1245,7 +1468,6 @@ function analyzeSentiment(symbol) {
     const hasNews = Array.isArray(news) && news.length > 0;
 
     if (hasNews) {
-        // Keywords to evaluate news sentiment
         const posWords = ['up', 'gain', 'rise', 'higher', 'buy', 'bull', 'grow', 'surge', 'soar', 'jump', 'beat', 'upgrade', 'outperform', 'profit', 'positive', 'strong', 'rally', 'advances', 'bullish', 'wins', 'adds', 'high', 'optimism', 'beat expectation'];
         const negWords = ['down', 'drop', 'fall', 'lower', 'sell', 'bear', 'decline', 'plummet', 'sink', 'slide', 'miss', 'downgrade', 'underperform', 'loss', 'negative', 'weak', 'plunge', 'revolt', 'slump', 'bearish', 'cut', 'warning', 'low', 'pessimism', 'layoff', 'protest'];
         const thPosWords = ['ขึ้น', 'บวก', 'เติบโต', 'กำไร', 'ดี', 'พุ่ง', 'หนุน', 'เป้า', 'ฟื้น', 'แกร่ง', 'ชนะ', 'เพิ่ม', 'สูง', 'เด่น'];
@@ -1279,6 +1501,7 @@ function analyzeSentiment(symbol) {
         return { score, text: '⚪ ทั่วไป (Neutral)', status: 'HOLD', dot: '⚪' };
     }
 }
+
 async function fetchPrices() {
     let tdKey = null;
     try {
@@ -1288,8 +1511,7 @@ async function fetchPrices() {
     const symbols = tickers.map(t => t.symbol);
     if (symbols.length === 0) return;
 
-    /* shared safe fetch with Promise.race timeout */
-    const safeGet = async (url, ms = 9000) => {
+    const safeGet = async (url, ms = 8000) => {
         try {
             const timeout = new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), ms));
             const r = await Promise.race([fetch(url), timeout]);
@@ -1298,39 +1520,64 @@ async function fetchPrices() {
         return null;
     };
 
-    // A. Use Twelve Data if API Key is configured (100% stable & fast)
     if (tdKey) {
-        const d = await safeGet(`https://api.twelvedata.com/price?symbol=${symbols.join(',')}&apikey=${tdKey}`);
-        if (d) {
-            if (symbols.length === 1) {
-                const sym = symbols[0];
-                if (d.price) livePrices[sym] = '$' + parseFloat(d.price).toFixed(2);
-            } else {
-                Object.entries(d).forEach(([sym, val]) => {
-                    if (val && val.price) livePrices[sym] = '$' + parseFloat(val.price).toFixed(2);
-                });
+        const usOnly = symbols.filter(s => !s.endsWith('.BK'));
+        if (usOnly.length > 0) {
+            const d = await safeGet(`https://api.twelvedata.com/price?symbol=${usOnly.join(',')}&apikey=${tdKey}`);
+            if (d) {
+                if (usOnly.length === 1 && d.price) {
+                    livePrices[usOnly[0]] = '$' + parseFloat(d.price).toFixed(2);
+                } else {
+                    Object.entries(d).forEach(([sym, val]) => {
+                        if (val && val.price) livePrices[sym] = '$' + parseFloat(val.price).toFixed(2);
+                    });
+                }
             }
-            renderSummaryTable();
-            return;
         }
     }
 
-    // B. Fallback: Yahoo Finance via multi-proxy
-    symbols.forEach(async sym => {
-        const url = 'https://query2.finance.yahoo.com/v8/finance/chart/' + encodeURIComponent(sym) + '?interval=1d&range=1d';
+    const thSyms = symbols.filter(s => s.endsWith('.BK'));
+    const cryptoSyms = symbols.filter(s => isCryptoPair(s));
+    const usSyms = symbols.filter(s => !s.endsWith('.BK') && !isCryptoPair(s));
+
+    const [usTv, thTv] = await Promise.all([
+        usSyms.length ? tvScanMarket('america', usSyms) : Promise.resolve({}),
+        thSyms.length ? tvScanMarket('thailand', thSyms) : Promise.resolve({})
+    ]);
+
+    Object.entries(usTv).forEach(([sym, data]) => {
+        if (data && data.regularPrice != null) {
+            livePrices[sym] = '$' + data.regularPrice.toFixed(2);
+        }
+    });
+    Object.entries(thTv).forEach(([sym, data]) => {
+        if (data && data.regularPrice != null) {
+            livePrices[sym] = '฿' + data.regularPrice.toFixed(2);
+        }
+    });
+
+    await Promise.all(cryptoSyms.map(async sym => {
         try {
-            const d = await fetchJsonWithProxy(url, 6000);
-            if (d && d.chart && d.chart.result && d.chart.result[0]) {
-                const price = d.chart.result[0].meta.regularMarketPrice;
-                if (price) {
-                    const curr = sym.endsWith('.BK') ? '฿' : '$';
-                    livePrices[sym] = curr + parseFloat(price).toFixed(2);
-                    const cell = document.getElementById(`price-${sym}`);
-                    if (cell) cell.textContent = livePrices[sym];
-                }
+            const bSym = toBinanceSymbol(sym);
+            const r = await fetch(`https://api.binance.com/api/v3/ticker/price?symbol=${bSym}`);
+            if (r.ok) {
+                const j = await r.json();
+                if (j.price) livePrices[sym] = '$' + parseFloat(j.price).toFixed(2);
             }
         } catch(e) {}
-    });
+    }));
+
+    const missingUs = usSyms.filter(s => !livePrices[s]);
+    if (missingUs.length > 0) {
+        const cnbcRes = await cnbcFetchQuotes(missingUs);
+        Object.entries(cnbcRes).forEach(([sym, q]) => {
+            if (q && q.price != null) {
+                livePrices[sym] = '$' + q.price.toFixed(2);
+            }
+        });
+    }
+
+    renderSummaryTable();
 }
 
 function renderMacroTechnicals(tech, currency, decimalDigits = 2) {
@@ -1424,152 +1671,92 @@ function toggleMacroGuide() {
 
 const MASTER_MACRO_INDICATORS = [
     {
+        id: 'pce_core',
+        title: 'Core PCE Price Index (MoM)',
+        label: '🛒 Core PCE (รอบ ต.ค. ล่าสุด - มาตรวัดหลัก Fed)',
+        type: 'inflation',
+        date: '2026-11-25 20:30',
+        dateText: 'พุธ 25 พ.ย. 20:30 น.',
+        previous: '0.3%',
+        forecast: '0.3%',
+        actual: '0.3%',
+        impactHtml: '<div style="color:#d97706; font-weight:700;">🟡 ตามคาด MoM 0.3% (แต่ YoY เร่งขึ้นสู่ 3.3%)</div><div style="font-size:0.65rem; color:var(--text-secondary); margin-top:2px;">→ เงินเฟ้อพื้นฐานยังเหนียวตัวเหนือกรอบ 2% กดดันให้ Fed ต้องคุมเข้มดอกเบี้ยต่อ</div>'
+    },
+    {
+        id: 'gdp_q3',
+        title: 'Prelim GDP Q3 (QoQ)',
+        label: '📈 Prelim GDP Q3 (ประมาณการไตรมาส 3 รอบสอง)',
+        type: 'gdp',
+        date: '2026-11-25 20:30',
+        dateText: 'พุธ 25 พ.ย. 20:30 น.',
+        previous: '3.4% (Adv)',
+        forecast: '3.5%',
+        actual: '4.3%',
+        impactHtml: '<div style="color:#059669; font-weight:700;">🟢 เศรษฐกิจโตพุ่งแรงเกินคาด (4.3% vs คาด 3.5%)</div><div style="font-size:0.65rem; color:var(--text-secondary); margin-top:2px;">→ การบริโภคและลงทุนภาคเอกชนแกร่งมาก ไร้ความเสี่ยง Recession หนุนกำไรบริษัทจดทะเบียน</div>'
+    },
+    {
+        id: 'ppi',
+        title: 'PPI (MoM)',
+        label: '🏭 PPI (รอบ ต.ค. ล่าสุด - ดัชนีราคาผู้ผลิต MoM)',
+        type: 'inflation',
+        date: '2026-11-13 20:30',
+        dateText: 'ศุกร์ 13 พ.ย. 20:30 น.',
+        previous: '1.4%',
+        forecast: '0.4%',
+        actual: '0.3%',
+        impactHtml: '<div style="color:#059669; font-weight:700;">🟢 ชะลอตัวต่ำกว่าคาด (0.3% vs คาด 0.4%)</div><div style="font-size:0.65rem; color:var(--text-secondary); margin-top:2px;">→ ต้นทุนผู้ผลิตรายเดือนชะลอลงจากเดือนก่อน (แต่ YoY ยังทรงตัวสูง 6.5% จากค่าขนส่ง)</div>'
+    },
+    {
+        id: 'cpi',
+        title: 'CPI (MoM)',
+        label: '🏷️ CPI (รอบ ต.ค. ล่าสุด - เงินเฟ้อผู้บริโภค MoM)',
+        type: 'inflation',
+        date: '2026-11-10 20:30',
+        dateText: 'อังคาร 10 พ.ย. 20:30 น.',
+        previous: '0.6%',
+        forecast: '0.3%',
+        actual: '0.4%',
+        impactHtml: '<div style="color:#dc2626; font-weight:700;">🔴 เงินเฟ้อรายเดือนสูงกว่าคาด (0.4% vs คาด 0.3%)</div><div style="font-size:0.65rem; color:var(--text-secondary); margin-top:2px;">→ Core CPI +0.3% แรงกดดันจากที่อยู่อาศัยและพลังงาน ทำให้ Fed ยังคงท่าทีระมัดระวัง</div>'
+    },
+    {
         id: 'nfp',
         title: 'Non-Farm Employment Change',
         label: '💼 Non-Farm Payrolls (รอบ ต.ค. ล่าสุด)',
         type: 'employment',
-        date: '2026-11-01 20:30',
-        dateText: 'ศุกร์ 1 พ.ย. 20:30 น.',
-        previous: '223K (rev)',
-        forecast: '106K',
-        actual: '12K',
-        hint: 'การจ้างงานชะลอตัวหนักเหลือเพียง 12K (ผลกระทบพายุเฮอริเคน & สไตรค์ Boeing) หนุน Fed ลดดอกเบี้ยต่อเนื่อง 🟢'
+        date: '2026-11-06 20:30',
+        dateText: 'ศุกร์ 6 พ.ย. 20:30 น.',
+        previous: '60K',
+        forecast: '65K',
+        actual: '165K',
+        impactHtml: '<div style="color:#d97706; font-weight:700;">🟡 จ้างงานพุ่งแรงเกินคาดมาก (165K vs คาด 65K)</div><div style="font-size:0.65rem; color:var(--text-secondary); margin-top:2px;">→ ตลาดแรงงานแข็งแกร่งเกินคาด ลดความจำเป็นที่ Fed ต้องผ่อนคลายนโยบายการเงิน</div>'
     },
     {
         id: 'unemp',
         title: 'Unemployment Rate',
         label: '👥 Unemployment Rate (รอบ ต.ค. ล่าสุด)',
         type: 'unemployment',
-        date: '2026-11-01 20:30',
-        dateText: 'ศุกร์ 1 พ.ย. 20:30 น.',
-        previous: '4.1%',
-        forecast: '4.1%',
+        date: '2026-11-06 20:30',
+        dateText: 'ศุกร์ 6 พ.ย. 20:30 น.',
+        previous: '4.2%',
+        forecast: '4.2%',
         actual: '4.1%',
-        hint: 'อัตราว่างงานทรงตัวต่ำ 4.1% ตามคาด ยืนยันภาพรวมเศรษฐกิจ Soft Landing ไร้ภาวะวิกฤต 🟢'
-    },
-    {
-        id: 'pce_core',
-        title: 'Core PCE Price Index (MoM)',
-        label: '🛒 Core PCE (รอบ ก.ย. ล่าสุด - มาตรวัดหลัก Fed)',
-        type: 'inflation',
-        date: '2026-10-31 19:30',
-        dateText: 'พฤหัส 31 ต.ค. 19:30 น.',
-        previous: '0.2%',
-        forecast: '0.3%',
-        actual: '0.3%',
-        hint: 'Core PCE MoM +0.3% ตามคาด (YoY 2.7%, Headline 2.1% เข้าใกล้เป้าหมาย 2.0%) หนุนวัฏจักรลดดอกเบี้ย 🟢'
-    },
-    {
-        id: 'gdp_q3',
-        title: 'Advance GDP Q3 (QoQ)',
-        label: '📈 Advance GDP Q3 (ประมาณการไตรมาส 3 รอบแรก)',
-        type: 'gdp',
-        date: '2026-10-30 19:30',
-        dateText: 'พุธ 30 ต.ค. 19:30 น.',
-        previous: '3.0%',
-        forecast: '3.0%',
-        actual: '2.8%',
-        hint: 'เศรษฐกิจสหรัฐฯ Q3 โตแกร่ง 2.8% การบริโภคภาคเอกชนแข็งแกร่ง ปลอดภัยจาก Recession 🟢'
-    },
-    {
-        id: 'cpi',
-        title: 'CPI (YoY)',
-        label: '🏷️ CPI (ดัชนีราคาผู้บริโภค - เงินเฟ้อทั่วไป)',
-        type: 'inflation',
-        date: '2026-10-10 19:30',
-        dateText: 'พฤหัส 10 ต.ค. 19:30 น.',
-        previous: '2.5%',
-        forecast: '2.3%',
-        actual: '2.4%',
-        hint: 'เงินเฟ้อชะลอตัวลงสู่ 2.4% ต่ำสุดในรอบ 3 ปีครึ่ง แม้สูงกว่าคาดเล็กน้อยแต่ทิศทางลดลงชัดเจน 🟢'
-    },
-    {
-        id: 'ppi',
-        title: 'PPI (MoM)',
-        label: '🏭 PPI (ดัชนีราคาผู้ผลิต - เงินเฟ้อต้นทุนโรงงาน)',
-        type: 'inflation',
-        date: '2026-10-11 19:30',
-        dateText: 'ศุกร์ 11 ต.ค. 19:30 น.',
-        previous: '0.2%',
-        forecast: '0.1%',
-        actual: '0.0%',
-        hint: 'เงินเฟ้อต้นทุนผู้ผลิต MoM ทรงตัว 0.0% (YoY 1.8%) ต่ำกว่าคาด ลดแรงกดดันต้นทุนสินค้า 🟢'
+        impactHtml: '<div style="color:#059669; font-weight:700;">🟢 ว่างงานลดลงสู่ 4.1% (ดีกว่าคาด 4.2%)</div><div style="font-size:0.65rem; color:var(--text-secondary); margin-top:2px;">→ ยืนยันตลาดแรงงานสหรัฐฯ แข็งแกร่งในกรอบสมดุล ไร้สัญญาณเศรษฐกิจถดถอย</div>'
     },
     {
         id: 'fomc',
         title: 'Federal Funds Rate / FOMC',
         label: '🏛️ FOMC Meeting & Fed Interest Rate Decision',
         type: 'fomc',
-        date: '2026-09-18 01:00',
-        dateText: 'พฤหัส 18 ก.ย. 01:00 น.',
-        previous: '5.25%-5.50%',
-        forecast: '5.00%-5.25%',
-        actual: '4.75%-5.00%',
-        hint: 'Fed มีมติปรับลดดอกเบี้ยครั้งใหญ่ 0.50% (Jumbo Cut) สู่ 4.75%-5.00% เริ่มวงจรผ่อนคลาย 🟢'
+        date: '2026-10-29 01:00',
+        dateText: 'พฤหัส 29 ต.ค. 01:00 น.',
+        previous: '3.75%-4.00%',
+        forecast: '3.75%-4.00%',
+        actual: '3.75%-4.00%',
+        impactHtml: '<div style="color:#d97706; font-weight:700;">🟡 มติ 10-2 คงดอกเบี้ยนโยบายที่ 3.75%-4.00%</div><div style="font-size:0.65rem; color:var(--text-secondary); margin-top:2px;">→ กรรมการ 2 ท่านโหวตหนุนขึ้นดอกเบี้ย +0.25% จับตาการประชุม ธ.ค. อย่างใกล้ชิด</div>'
     }
 ];
 
 const UPCOMING_MACRO_INDICATORS = [
-    {
-        id: 'fomc_next',
-        title: 'Federal Funds Rate / FOMC Meeting',
-        label: '🏛️ FOMC Meeting & ดอกเบี้ยนโยบาย Fed (รอบ พ.ย.)',
-        type: 'fomc',
-        date: '2026-11-08 02:00',
-        dateText: 'ศุกร์ 8 พ.ย. 02:00 น.',
-        previous: '4.75%-5.00%',
-        forecast: '4.50%-4.75%',
-        actual: null,
-        hint: 'ตลาดให้น้ำหนักกว่า 98% คาด Fed ปรับลดดอกเบี้ยต่อเนื่องอีก 0.25% สู่ระดับ 4.50%-4.75% 🟢'
-    },
-    {
-        id: 'cpi_next',
-        title: 'CPI (YoY)',
-        label: '🏷️ CPI รอบตุลาคม (ดัชนีราคาผู้บริโภค - เงินเฟ้อทั่วไป)',
-        type: 'inflation',
-        date: '2026-11-13 20:30',
-        dateText: 'พุธ 13 พ.ย. 20:30 น.',
-        previous: '2.4%',
-        forecast: '2.6%',
-        actual: null,
-        hint: 'ติดตามทิศทางเงินเฟ้อว่าจะยังคงชะลอตัวลงตามเป้าหมายของ Fed หรือไม่'
-    },
-    {
-        id: 'ppi_next',
-        title: 'PPI (MoM)',
-        label: '🏭 PPI รอบตุลาคม (ดัชนีราคาผู้ผลิต - เงินเฟ้อโรงงาน)',
-        type: 'inflation',
-        date: '2026-11-14 20:30',
-        dateText: 'พฤหัส 14 พ.ย. 20:30 น.',
-        previous: '0.0%',
-        forecast: '0.2%',
-        actual: null,
-        hint: 'ดัชนีชี้นำต้นทุนการผลิตก่อนส่งผ่านสู่เงินเฟ้อผู้บริโภค'
-    },
-    {
-        id: 'gdp_q3_prelim',
-        title: 'Prelim GDP Q3 (QoQ)',
-        label: '📈 Prelim GDP Q3 (ประมาณการไตรมาส 3 รอบสอง)',
-        type: 'gdp',
-        date: '2026-11-27 20:30',
-        dateText: 'พุธ 27 พ.ย. 20:30 น.',
-        previous: '2.8%',
-        forecast: '2.8%',
-        actual: null,
-        hint: 'ยืนยันอัตราการเติบโตทางเศรษฐกิจของสหรัฐฯ ในไตรมาส 3'
-    },
-    {
-        id: 'pce_core_next',
-        title: 'Core PCE Price Index (MoM)',
-        label: '🛒 Core PCE รอบตุลาคม (มาตรวัดเงินเฟ้อหลักของ Fed)',
-        type: 'inflation',
-        date: '2026-11-27 20:30',
-        dateText: 'พุธ 27 พ.ย. 20:30 น.',
-        previous: '0.3%',
-        forecast: '0.3%',
-        actual: null,
-        hint: 'ตัวเลขเงินเฟ้อสำคัญที่สุดก่อนการประชุม FOMC เดือน ธ.ค.'
-    },
     {
         id: 'nfp_next',
         title: 'Non-Farm Employment Change',
@@ -1577,10 +1764,10 @@ const UPCOMING_MACRO_INDICATORS = [
         type: 'employment',
         date: '2026-12-04 20:30',
         dateText: 'ศุกร์ 4 ธ.ค. 20:30 น.',
-        previous: '12K',
-        forecast: '180K',
+        previous: '165K',
+        forecast: '90K',
         actual: null,
-        hint: 'ตรวจสอบการฟื้นตัวของการจ้างงานหลังวิกฤตพายุและสไตรค์คลี่คลาย'
+        impactHtml: '<span style="color:var(--text-muted);">⏳ รอกระทรวงแรงงานประกาศ (ถ้าชะลอตัวลงตามคาด = ลดแรงกดดันดอกเบี้ย Fed 🟢)</span>'
     },
     {
         id: 'unemp_next',
@@ -1592,14 +1779,72 @@ const UPCOMING_MACRO_INDICATORS = [
         previous: '4.1%',
         forecast: '4.1%',
         actual: null,
-        hint: 'ตรวจสอบระดับการว่างงานต่อเนื่อง ยืนยันเสถียรภาพตลาดแรงงาน'
+        impactHtml: '<span style="color:var(--text-muted);">⏳ รอกระทรวงแรงงานประกาศ (ตลาดคาดทรงตัวที่ 4.1% ก่อนประชุม FOMC)</span>'
+    },
+    {
+        id: 'fomc_next',
+        title: 'Federal Funds Rate / FOMC Meeting',
+        label: '🏛️ FOMC Meeting & ดอกเบี้ยนโยบาย Fed (รอบ ธ.ค. + Dot Plot)',
+        type: 'fomc',
+        date: '2026-12-10 02:00',
+        dateText: 'พฤหัส 10 ธ.ค. 02:00 น.',
+        previous: '3.75%-4.00%',
+        forecast: '4.00%-4.25%',
+        actual: null,
+        impactHtml: '<span style="color:#d97706; font-weight:600;">⏳ รอผลการประชุม &amp; Dot Plot (ตลาดให้น้ำหนักโอกาสปรับขึ้นสู่ 4.00%-4.25% จากเงินเฟ้อเหนียวตัว ⚠️)</span>'
+    },
+    {
+        id: 'cpi_next',
+        title: 'CPI (YoY)',
+        label: '🏷️ CPI รอบพฤศจิกายน (ดัชนีราคาผู้บริโภค - เงินเฟ้อทั่วไป YoY)',
+        type: 'inflation',
+        date: '2026-12-10 20:30',
+        dateText: 'พฤหัส 10 ธ.ค. 20:30 น.',
+        previous: '3.7%',
+        forecast: '3.9%',
+        actual: null,
+        impactHtml: '<span style="color:var(--text-muted);">⏳ รอประกาศ (ถ้า &lt; 3.9% = คลายความกังวลเงินเฟ้อ หนุนตลาดหุ้น &amp; ทองคำ 🟢)</span>'
+    },
+    {
+        id: 'ppi_next',
+        title: 'PPI (MoM)',
+        label: '🏭 PPI รอบพฤศจิกายน (ดัชนีราคาผู้ผลิต - เงินเฟ้อโรงงาน MoM)',
+        type: 'inflation',
+        date: '2026-12-15 20:30',
+        dateText: 'อังคาร 15 ธ.ค. 20:30 น.',
+        previous: '0.3%',
+        forecast: '0.3%',
+        actual: null,
+        impactHtml: '<span style="color:var(--text-muted);">⏳ รอประกาศ (ถ้าชะลอตัวต่ำกว่า 0.3% = ลดแรงกดดันต้นทุนการผลิต 🟢)</span>'
+    },
+    {
+        id: 'gdp_q3_prelim',
+        title: 'Final GDP Q3 (QoQ)',
+        label: '📈 Final GDP Q3 (ประมาณการไตรมาส 3 รอบสุดท้าย)',
+        type: 'gdp',
+        date: '2026-12-23 20:30',
+        dateText: 'พุธ 23 ธ.ค. 20:30 น.',
+        previous: '4.3%',
+        forecast: '4.3%',
+        actual: null,
+        impactHtml: '<span style="color:var(--text-muted);">⏳ รอกระทรวงพาณิชย์ประกาศยืนยัน GDP ไตรมาส 3 รอบสุดท้าย</span>'
+    },
+    {
+        id: 'pce_core_next',
+        title: 'Core PCE Price Index (MoM)',
+        label: '🛒 Core PCE รอบพฤศจิกายน (มาตรวัดเงินเฟ้อหลักของ Fed MoM)',
+        type: 'inflation',
+        date: '2026-12-23 20:30',
+        dateText: 'พุธ 23 ธ.ค. 20:30 น.',
+        previous: '0.3%',
+        forecast: '0.3%',
+        actual: null,
+        impactHtml: '<span style="color:var(--text-muted);">⏳ รอประกาศ (ถ้า &lt; 0.3% = สัญญาณบวกคลายแรงกดดันดอกเบี้ยต้นปีหน้า 🟢)</span>'
     }
 ];
 
 let currentMacroTab = 'latest';
-
-// Live state storage key for persisting economic indicators across sessions
-const MACRO_STORAGE_KEY = 'pnws_macro_live_state_v5';
+const MACRO_STORAGE_KEY = 'pnws_macro_live_state_v6';
 
 function getActiveMacroData() {
     let latest = JSON.parse(JSON.stringify(MASTER_MACRO_INDICATORS));
@@ -1607,27 +1852,11 @@ function getActiveMacroData() {
 
     try {
         const stored = JSON.parse(localStorage.getItem(MACRO_STORAGE_KEY) || '{}');
-        if (stored.latest && Array.isArray(stored.latest)) {
-            stored.latest.forEach(stItem => {
-                const target = latest.find(it => it.id === stItem.id);
-                if (target && stItem.actual && stItem.actual !== '— (รอออก)') {
-                    target.actual = stItem.actual;
-                    if (stItem.forecast) target.forecast = stItem.forecast;
-                    if (stItem.previous) target.previous = stItem.previous;
-                    if (stItem.dateText) target.dateText = stItem.dateText;
-                }
-            });
+        if (stored.latest && Array.isArray(stored.latest) && stored.latest.length > 0) {
+            latest = stored.latest;
         }
-        if (stored.upcoming && Array.isArray(stored.upcoming)) {
-            stored.upcoming.forEach(stItem => {
-                const target = upcoming.find(it => it.id === stItem.id);
-                if (target) {
-                    if (stItem.forecast) target.forecast = stItem.forecast;
-                    if (stItem.previous) target.previous = stItem.previous;
-                    if (stItem.dateText) target.dateText = stItem.dateText;
-                    if (stItem.actual) target.actual = stItem.actual;
-                }
-            });
+        if (stored.upcoming && Array.isArray(stored.upcoming) && stored.upcoming.length > 0) {
+            upcoming = stored.upcoming;
         }
     } catch (e) {}
 
@@ -1647,73 +1876,89 @@ function switchMacroTab(tab) {
 }
 
 function evaluateFedImpact(item) {
+    if (item.impactHtml) return item.impactHtml;
+
     const actual = item.actual;
     const forecast = item.forecast;
+    const previous = item.previous;
     const type = item.type;
 
     if (!actual || actual === 'null' || actual === 'None' || actual === '— (รอออก)') {
         if (type === 'inflation') {
-            return '<span style="color:var(--text-muted);">⏳ รอกระทรวงประกาศ (ถ้า &lt; คาดการณ์ = หนุน Fed ลดดอกเบี้ย 🟢)</span>';
+            return '<span style="color:var(--text-muted);">⏳ รอกระทรวงประกาศ (ถ้า &lt; คาดการณ์ = คลายแรงกดดันดอกเบี้ย Fed 🟢)</span>';
         } else if (type === 'employment') {
-            return '<span style="color:var(--text-muted);">⏳ รอกระทรวงประกาศ (ถ้าชะลอตัวพอเหมาะ = หนุน Fed ลดดอกเบี้ย 🟢)</span>';
+            return '<span style="color:var(--text-muted);">⏳ รอกระทรวงประกาศ (ถ้าชะลอตัวพอเหมาะ = หนุน Fed ผ่อนคลาย 🟢)</span>';
         } else if (type === 'unemployment') {
-            return '<span style="color:var(--text-muted);">⏳ รอกระทรวงประกาศ (ถ้าขยับขึ้นเล็กน้อย = หนุน Fed ลดดอกเบี้ย 🟢)</span>';
+            return '<span style="color:var(--text-muted);">⏳ รอกระทรวงประกาศ (ติดตามเสถียรภาพตลาดแรงงาน)</span>';
         } else if (type === 'fomc') {
-            return '<span style="color:#059669; font-weight:600;">⏳ รอผลการประชุม (ตลาดคาด Fed ลดดอกเบี้ยต่อ 0.25% 🟢)</span>';
+            return '<span style="color:#d97706; font-weight:600;">⏳ รอผลการประชุม FOMC &amp; ถ้อยแถลงประธาน Fed</span>';
         } else {
             return '<span style="color:var(--text-muted);">⏳ รอกระทรวงประกาศตามกำหนดการ</span>';
         }
     }
 
-    // When actual number is released
     if (type === 'inflation') {
-        const actNum = parseFloat(actual.replace(/[^0-9.-]/g, ''));
-        const fcNum = forecast ? parseFloat(forecast.replace(/[^0-9.-]/g, '')) : actNum;
+        const actNum = parseFloat(String(actual).replace(/[^0-9.-]/g, ''));
+        const fcNum = forecast ? parseFloat(String(forecast).replace(/[^0-9.-]/g, '')) : actNum;
         if (!isNaN(actNum) && !isNaN(fcNum)) {
             if (actNum < fcNum) {
-                return `<div style="color:#059669; font-weight:700;">🟢 เงินเฟ้อชะลอตัวกว่าคาด (${actual} vs ${forecast})</div><div style="font-size:0.65rem; color:var(--text-secondary); margin-top:2px;">→ หนุน Fed ปรับลดดอกเบี้ยเร็วขึ้น (เชิงบวกต่อหุ้น & ทองคำ)</div>`;
+                return `<div style="color:#059669; font-weight:700;">🟢 เงินเฟ้อต่ำกว่าคาด (${esc(actual)} vs ${esc(forecast)})</div><div style="font-size:0.65rem; color:var(--text-secondary); margin-top:2px;">→ คลายแรงกดดันเงินเฟ้อ หนุนตลาดหุ้น &amp; ทองคำ</div>`;
             } else if (actNum > fcNum) {
-                return `<div style="color:#d97706; font-weight:700;">🟡 เงินเฟ้อสูงกว่าคาดเล็กน้อย (${actual} vs ${forecast})</div><div style="font-size:0.65rem; color:var(--text-secondary); margin-top:2px;">→ ทิศทางยังคงชะลอตัว Fed มีแนวโน้มทยอยลดดอกเบี้ยตามแผน</div>`;
+                return `<div style="color:#dc2626; font-weight:700;">🔴 เงินเฟ้อสูงกว่าคาด (${esc(actual)} vs ${esc(forecast)})</div><div style="font-size:0.65rem; color:var(--text-secondary); margin-top:2px;">→ กดดัน Fed คงหรือปรับขึ้นดอกเบี้ยเข้มงวดนานขึ้น</div>`;
             } else {
-                return `<div style="color:#059669; font-weight:700;">🟢 ตามคาดการณ์ (${actual})</div><div style="font-size:0.65rem; color:var(--text-secondary); margin-top:2px;">→ ชะลอตัวต่อเนื่อง หนุนวงจรปรับลดดอกเบี้ยของ Fed สมบูรณ์</div>`;
+                return `<div style="color:#059669; font-weight:700;">🟢 ตามคาดการณ์ (${esc(actual)})</div><div style="font-size:0.65rem; color:var(--text-secondary); margin-top:2px;">→ เคลื่อนไหวสอดคล้องกับที่ตลาดประเมินไว้</div>`;
             }
         }
     } else if (type === 'gdp') {
-        const actNum = parseFloat(actual.replace(/[^0-9.-]/g, ''));
-        const fcNum = forecast ? parseFloat(forecast.replace(/[^0-9.-]/g, '')) : actNum;
+        const actNum = parseFloat(String(actual).replace(/[^0-9.-]/g, ''));
+        const fcNum = forecast ? parseFloat(String(forecast).replace(/[^0-9.-]/g, '')) : actNum;
         if (!isNaN(actNum) && !isNaN(fcNum)) {
             if (actNum >= 2.5) {
-                return `<div style="color:#059669; font-weight:700;">🟢 ขยายตัวแข็งแกร่ง (${actual} vs ${forecast})</div><div style="font-size:0.65rem; color:var(--text-secondary); margin-top:2px;">→ เศรษฐกิจสหรัฐฯ โตแกร่ง ยืนยัน Soft Landing ไร้ความเสี่ยง Recession</div>`;
+                return `<div style="color:#059669; font-weight:700;">🟢 ขยายตัวแข็งแกร่ง (${esc(actual)} vs ${esc(forecast || '—')})</div><div style="font-size:0.65rem; color:var(--text-secondary); margin-top:2px;">→ เศรษฐกิจสหรัฐฯ โตแกร่ง ไร้ความเสี่ยง Recession</div>`;
             } else {
-                return `<div style="color:#dc2626; font-weight:700;">🔴 ชะลอตัวต่ำกว่าคาด (${actual} vs ${forecast})</div><div style="font-size:0.65rem; color:var(--text-secondary); margin-top:2px;">→ สัญญาณเตือนเศรษฐกิจชะลอตัว</div>`;
+                return `<div style="color:#dc2626; font-weight:700;">🔴 ชะลอตัวต่ำกว่าคาด (${esc(actual)} vs ${esc(forecast || '—')})</div><div style="font-size:0.65rem; color:var(--text-secondary); margin-top:2px;">→ สะท้อนการเติบโตเริ่มชะลอตัว หนุนโอกาสผ่อนคลายนโยบาย</div>`;
             }
         }
     } else if (type === 'employment') {
-        const actNum = parseFloat(actual.replace(/[^0-9.-]/g, ''));
-        const fcNum = forecast ? parseFloat(forecast.replace(/[^0-9.-]/g, '')) : actNum;
-        if (!isNaN(actNum)) {
-            if (actNum <= 50) {
-                return `<div style="color:#059669; font-weight:700;">🟢 จ้างงานชะลอตัวหนัก (${actual} vs คาด ${forecast})</div><div style="font-size:0.65rem; color:var(--text-secondary); margin-top:2px;">→ ผลกระทบพายุ & สไตรค์ หนุน Fed ลดดอกเบี้ยต่อเนื่องเพื่อพยุงเศรษฐกิจ</div>`;
-            } else if (actNum >= 200) {
-                return `<div style="color:#059669; font-weight:700;">🟢 การจ้างงานพุ่งแรงเกินคาด (${actual})</div><div style="font-size:0.65rem; color:var(--text-secondary); margin-top:2px;">→ ตลาดแรงงานแข็งแกร่งมาก ลดความกังวลเศรษฐกิจถดถอย</div>`;
+        const actNum = parseFloat(String(actual).replace(/[^0-9.-]/g, ''));
+        const fcNum = forecast ? parseFloat(String(forecast).replace(/[^0-9.-]/g, '')) : actNum;
+        if (!isNaN(actNum) && !isNaN(fcNum)) {
+            if (actNum > fcNum * 1.25 && actNum >= 150) {
+                return `<div style="color:#d97706; font-weight:700;">🟡 จ้างงานแกร่งเกินคาด (${esc(actual)} vs ${esc(forecast)})</div><div style="font-size:0.65rem; color:var(--text-secondary); margin-top:2px;">→ ตลาดแรงงานตึงตัว ลดโอกาสที่ Fed จะรีบลดดอกเบี้ย</div>`;
+            } else if (actNum < 50) {
+                return `<div style="color:#059669; font-weight:700;">🟢 จ้างงานชะลอตัว (${esc(actual)} vs ${esc(forecast)})</div><div style="font-size:0.65rem; color:var(--text-secondary); margin-top:2px;">→ คลายความร้อนแรงตลาดแรงงาน หนุน Fed ผ่อนคลายดอกเบี้ย</div>`;
             } else {
-                return `<div style="color:#059669; font-weight:700;">🟢 ขยายตัวในกรอบสมดุล (${actual})</div><div style="font-size:0.65rem; color:var(--text-secondary); margin-top:2px;">→ ตลาดแรงงานคลายความร้อนแรง หนุน Fed ทยอยลดดอกเบี้ย</div>`;
+                return `<div style="color:#059669; font-weight:700;">🟢 จ้างงานสมดุล (${esc(actual)} vs ${esc(forecast)})</div><div style="font-size:0.65rem; color:var(--text-secondary); margin-top:2px;">→ เศรษฐกิจขยายตัวแบบ Soft Landing</div>`;
             }
         }
     } else if (type === 'unemployment') {
-        const actNum = parseFloat(actual.replace(/[^0-9.-]/g, ''));
-        if (actNum <= 4.1) {
-            return `<div style="color:#059669; font-weight:700;">🟢 ว่างงานทรงตัวต่ำ (${actual})</div><div style="font-size:0.65rem; color:var(--text-secondary); margin-top:2px;">→ ยืนยันเศรษฐกิจ Soft Landing ไร้ภาวะวิกฤตแรงงาน</div>`;
-        } else if (actNum <= 4.3) {
-            return `<div style="color:#059669; font-weight:700;">🟢 ว่างงานทรงตัวในกรอบสมดุล (${actual})</div><div style="font-size:0.65rem; color:var(--text-secondary); margin-top:2px;">→ แรงงานไม่ตึงตัวเกินไป หนุน Fed ทยอยผ่อนคลายนโยบาย</div>`;
+        const actNum = parseFloat(String(actual).replace(/[^0-9.-]/g, ''));
+        if (actNum <= 4.2) {
+            return `<div style="color:#059669; font-weight:700;">🟢 ว่างงานทรงตัวต่ำ (${esc(actual)})</div><div style="font-size:0.65rem; color:var(--text-secondary); margin-top:2px;">→ ยืนยันเสถียรภาพตลาดแรงงาน ไร้ภาวะวิกฤต</div>`;
         } else {
-            return `<div style="color:#dc2626; font-weight:700;">🔴 ว่างงานพุ่งขึ้น (${actual})</div><div style="font-size:0.65rem; color:var(--text-secondary); margin-top:2px;">→ เสี่ยงเศรษฐกิจชะลอตัว เร่ง Fed ต้องลดดอกเบี้ยพยุงการจ้างงาน</div>`;
+            return `<div style="color:#d97706; font-weight:700;">🟡 ว่างงานขยับขึ้น (${esc(actual)})</div><div style="font-size:0.65rem; color:var(--text-secondary); margin-top:2px;">→ ตลาดแรงงานคลายตัว หนุน Fed ผ่อนคลายนโยบายการเงิน</div>`;
         }
     } else if (type === 'fomc') {
-        return `<div style="color:#059669; font-weight:700;">🟢 ปรับลดดอกเบี้ยสู่ ${actual}</div><div style="font-size:0.65rem; color:var(--text-secondary); margin-top:2px;">→ Fed เปิดฉากวัฏจักรลดดอกเบี้ย หนุนสภาพคล่องโลก ตลาดหุ้นและทองคำ</div>`;
+        const parseTopRate = s => {
+            if (!s) return NaN;
+            const parts = String(s).match(/[0-9]+\.?[0-9]*/g);
+            return parts && parts.length ? parseFloat(parts[parts.length - 1]) : NaN;
+        };
+        const actR = parseTopRate(actual);
+        const prevR = parseTopRate(previous);
+        if (!isNaN(actR) && !isNaN(prevR)) {
+            if (actR < prevR) {
+                return `<div style="color:#059669; font-weight:700;">🟢 ปรับลดดอกเบี้ยสู่ ${esc(actual)}</div><div style="font-size:0.65rem; color:var(--text-secondary); margin-top:2px;">→ ผ่อนคลายนโยบายการเงิน หนุนสภาพคล่องตลาดหุ้นและทองคำ</div>`;
+            } else if (actR > prevR) {
+                return `<div style="color:#dc2626; font-weight:700;">🔴 ปรับขึ้นดอกเบี้ยสู่ ${esc(actual)}</div><div style="font-size:0.65rem; color:var(--text-secondary); margin-top:2px;">→ Fed คุมเข้มสกัดเงินเฟ้อ กดดันต้นทุนทางการเงินระยะสั้น</div>`;
+            } else {
+                return `<div style="color:#d97706; font-weight:700;">🟡 คงอัตราดอกเบี้ยนโยบายที่ ${esc(actual)}</div><div style="font-size:0.65rem; color:var(--text-secondary); margin-top:2px;">→ Fed รอประเมินข้อมูลเงินเฟ้อและตลาดแรงงานเพิ่มเติม</div>`;
+            }
+        }
+        return `<div style="color:var(--text-primary); font-weight:700;">🏛️ ดอกเบี้ยนโยบาย: ${esc(actual)}</div>`;
     }
 
-    return `<div style="color:var(--text-primary); font-weight:600;">📢 ประกาศแล้ว: ${actual}</div>`;
+    return `<div style="color:var(--text-primary); font-weight:600;">📢 ประกาศแล้ว: ${esc(actual)}</div>`;
 }
 
 function renderMacroCalendar(items) {
@@ -1754,117 +1999,26 @@ function renderMacroCalendar(items) {
     }).join('');
 }
 
-async function fetchMacroCalendar() {
+async function fetchMacroCalendar(forceNoStore = false) {
     try {
         const timeLabel = document.getElementById('macroCalendarTime');
         const data = getActiveMacroData();
         renderMacroCalendar(currentMacroTab === 'latest' ? data.latest : data.upcoming);
 
-        // Fetch live economic events from ForexFactory
-        const ffUrl = 'https://nfs.faireconomy.media/ff_calendar_thisweek.json';
-        const liveFeed = await fetchJsonWithProxy(ffUrl, 6000);
-
-        if (Array.isArray(liveFeed) && liveFeed.length > 0) {
-            const usdEvents = liveFeed.filter(e => e.country === 'USD' && (e.impact === 'High' || e.impact === 'Medium'));
-            let stateChanged = false;
-
-            const categories = [
-                {
-                    key: 'nfp',
-                    match: t => (t.includes('non-farm employment change') || t.includes('nonfarm payrolls')) && !t.includes('adp'),
-                    latestId: 'nfp',
-                    upcomingId: 'nfp_next'
-                },
-                {
-                    key: 'unemp',
-                    match: t => t.includes('unemployment rate'),
-                    latestId: 'unemp',
-                    upcomingId: 'unemp_next'
-                },
-                {
-                    key: 'pce',
-                    match: t => t.includes('core pce') && (t.includes('m/m') || t.includes('price index')),
-                    latestId: 'pce_core',
-                    upcomingId: 'pce_core_next'
-                },
-                {
-                    key: 'gdp',
-                    match: t => t.includes('gdp') && (t.includes('advance') || t.includes('prelim') || t.includes('final') || t.includes('q/q')),
-                    latestId: 'gdp_q3',
-                    upcomingId: 'gdp_q3_prelim'
-                },
-                {
-                    key: 'cpi',
-                    match: t => (t.includes('cpi y/y') || (t.includes('cpi') && t.includes('y/y'))) && !t.includes('core'),
-                    latestId: 'cpi',
-                    upcomingId: 'cpi_next'
-                },
-                {
-                    key: 'ppi',
-                    match: t => (t.includes('ppi m/m') || (t.includes('ppi') && t.includes('m/m'))) && !t.includes('core'),
-                    latestId: 'ppi',
-                    upcomingId: 'ppi_next'
-                },
-                {
-                    key: 'fomc',
-                    match: t => t.includes('federal funds rate') || (t.includes('fomc') && t.includes('rate')),
-                    latestId: 'fomc',
-                    upcomingId: 'fomc_next'
-                }
-            ];
-
-            categories.forEach(cat => {
-                const matched = usdEvents.find(e => cat.match((e.title || '').toLowerCase()));
-                if (matched) {
-                    const hasLiveActual = matched.actual && matched.actual !== 'None' && matched.actual !== '';
-                    let dText = '';
-                    if (matched.date) {
-                        try {
-                            const d = new Date(matched.date);
-                            dText = d.toLocaleDateString('th-TH', { weekday: 'short', day: 'numeric', month: 'short' }) + ' ' + d.toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' }) + ' น.';
-                        } catch (e) {}
-                    }
-
-                    if (hasLiveActual) {
-                        // Update Latest tab indicator with announced number
-                        const latestItem = data.latest.find(it => it.id === cat.latestId);
-                        if (latestItem) {
-                            latestItem.actual = matched.actual;
-                            if (matched.forecast) latestItem.forecast = matched.forecast;
-                            if (matched.previous) latestItem.previous = matched.previous;
-                            if (dText) latestItem.dateText = dText;
-                            stateChanged = true;
-                        }
-
-                        // In Upcoming tab: update previous to current actual and clear for next cycle
-                        const upItem = data.upcoming.find(it => it.id === cat.upcomingId);
-                        if (upItem) {
-                            upItem.previous = matched.actual;
-                            upItem.actual = null;
-                            stateChanged = true;
-                        }
-                    } else {
-                        // Event is upcoming this week with forecast
-                        const upItem = data.upcoming.find(it => it.id === cat.upcomingId);
-                        if (upItem) {
-                            if (matched.forecast) upItem.forecast = matched.forecast;
-                            if (matched.previous) upItem.previous = matched.previous;
-                            if (dText) upItem.dateText = dText;
-                            stateChanged = true;
-                        }
-                    }
-                }
-            });
-
-            if (stateChanged) {
+        // Fetch same-origin ./macro-live.json maintained automatically by GitHub Actions (Zero CORS!)
+        const bust = forceNoStore ? Date.now() : Math.floor(Date.now() / 120000);
+        const res = await fetch(`./macro-live.json?t=${bust}`, forceNoStore ? { cache: 'no-store' } : {});
+        if (res && res.ok) {
+            const liveJson = await res.json();
+            if (Array.isArray(liveJson?.latest) && liveJson.latest.length > 0 && Array.isArray(liveJson?.upcoming)) {
                 try {
                     localStorage.setItem(MACRO_STORAGE_KEY, JSON.stringify({
-                        latest: data.latest,
-                        upcoming: data.upcoming,
-                        updatedAt: Date.now()
+                        latest: liveJson.latest,
+                        upcoming: liveJson.upcoming,
+                        updatedAt: liveJson.updatedAt || new Date().toISOString()
                     }));
                 } catch (e) {}
-                renderMacroCalendar(currentMacroTab === 'latest' ? data.latest : data.upcoming);
+                renderMacroCalendar(currentMacroTab === 'latest' ? liveJson.latest : liveJson.upcoming);
             }
         }
 
@@ -1873,7 +2027,7 @@ async function fetchMacroCalendar() {
             timeLabel.textContent = `อัปเดต: ${now.toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' })} น.`;
         }
     } catch (e) {
-        console.warn('Macro calendar live update failed', e);
+        console.warn('Macro calendar live update fallback', e);
         const data = getActiveMacroData();
         renderMacroCalendar(currentMacroTab === 'latest' ? data.latest : data.upcoming);
     }
@@ -1884,22 +2038,18 @@ async function forceSyncMacroCalendar() {
     const icon = document.getElementById('macroSyncIcon');
     if (btn) btn.disabled = true;
     if (icon) icon.classList.add('spinning');
-    if (typeof toast === 'function') toast('⏳ กำลังเชื่อมต่อดึงข้อมูลตัวเลขเศรษฐกิจสดล่าสุด...');
+    if (typeof toast === 'function') toast('⏳ กำลังซิงค์ข้อมูลตัวเลขเศรษฐกิจสหรัฐฯ ล่าสุด...');
 
     try {
         localStorage.removeItem(MACRO_STORAGE_KEY);
     } catch (e) {}
 
-    await fetchMacroCalendar();
+    await fetchMacroCalendar(true);
 
     if (btn) btn.disabled = false;
     if (icon) icon.classList.remove('spinning');
     if (typeof toast === 'function') toast('✅ ซิงค์ตัวเลขเศรษฐกิจสหรัฐฯ สดเรียบร้อยแล้ว');
 }
-
-/* ══════════════════════════════════════════
-   GLOBAL MACRO DRIVERS (REAL-TIME ENGINE)
-══════════════════════════════════════════ */
 
 /* ══════════════════════════════════════════
    S&P 500 TOP-TIER EMA 200 SCANNER ENGINE
@@ -1952,9 +2102,9 @@ const SP500_LEADERS = [
 ];
 
 let emaScanResults = {};
-let currentEmaView = 'active'; // 'active' | 'history' | 'all'
+let currentEmaView = 'active';
 let currentEmaSector = 'all';
-const EMA_STORAGE_KEY = 'pnws_sp500_ema200_v1';
+const EMA_STORAGE_KEY = 'pnws_sp500_ema200_v2';
 
 function calcSeriesEMA(arr, period = 200) {
     if (!arr || arr.length < period) return [];
@@ -1997,7 +2147,6 @@ function renderEmaTable() {
         return;
     }
 
-    // Filter by view
     let filtered = list;
     if (currentEmaView === 'active') {
         filtered = list.filter(item => item.isActiveNear || (item.lastTouch && item.lastTouch.daysAgo <= 21));
@@ -2006,12 +2155,10 @@ function renderEmaTable() {
         filtered.sort((a, b) => (a.lastTouch?.daysAgo || 999) - (b.lastTouch?.daysAgo || 999));
     }
 
-    // Filter by sector
     if (currentEmaSector !== 'all') {
         filtered = filtered.filter(item => item.sector === currentEmaSector);
     }
 
-    // Update counts
     const activeCount = list.filter(item => item.isActiveNear || (item.lastTouch && item.lastTouch.daysAgo <= 21)).length;
     const historyCount = list.filter(item => item.lastTouch != null).length;
     const activeEl = document.getElementById('emaActiveCount');
@@ -2037,7 +2184,6 @@ function renderEmaTable() {
         const distPrefix = dist != null && dist > 0 ? '+' : '';
         const distText = dist != null ? `${distPrefix}${dist.toFixed(2)}%` : '—';
 
-        // Signal badge
         let signalHtml = '';
         if (dist != null) {
             if (Math.abs(dist) <= 2.5) {
@@ -2051,7 +2197,6 @@ function renderEmaTable() {
             }
         }
 
-        // History text
         let touchHtml = '<span style="color:var(--text-muted); font-size:0.7rem;">—</span>';
         if (item.lastTouch) {
             const daysText = item.lastTouch.daysAgo === 0 ? 'วันนี้' : `${item.lastTouch.daysAgo} วันก่อน`;
@@ -2091,45 +2236,21 @@ function renderEmaTable() {
     }).join('');
 }
 
-// Initial seed data so the table displays immediately with rich analytics
 function initEmaSeedData() {
-    const seed = {
-        'NVDA': { symbol: 'NVDA', name: 'NVIDIA Corporation', sector: 'tech', sectorTh: '💻 Tech/AI', price: 135.40, ema200: 108.60, distFromEma: 24.68, isActiveNear: false, lastTouch: { dateText: '5 ส.ค. 2024', price: 98.80, daysAgo: 90 } },
-        'MSFT': { symbol: 'MSFT', name: 'Microsoft Corporation', sector: 'tech', sectorTh: '💻 Tech/AI', price: 410.37, ema200: 412.50, distFromEma: -0.52, isActiveNear: true, lastTouch: { dateText: '31 ต.ค. 2024', price: 408.00, daysAgo: 3 } },
-        'AAPL': { symbol: 'AAPL', name: 'Apple Inc.', sector: 'tech', sectorTh: '💻 Tech/AI', price: 222.91, ema200: 202.40, distFromEma: 10.13, isActiveNear: false, lastTouch: { dateText: '19 เม.ย. 2024', price: 165.00, daysAgo: 198 } },
-        'GOOGL': { symbol: 'GOOGL', name: 'Alphabet Inc. (Google)', sector: 'tech', sectorTh: '💻 Tech/AI', price: 171.11, ema200: 162.30, distFromEma: 5.43, isActiveNear: true, lastTouch: { dateText: '9 ก.ย. 2024', price: 150.20, daysAgo: 55 } },
-        'AMZN': { symbol: 'AMZN', name: 'Amazon.com Inc.', sector: 'tech', sectorTh: '💻 Tech/AI', price: 197.93, ema200: 179.80, distFromEma: 10.08, isActiveNear: false, lastTouch: { dateText: '5 ส.ค. 2024', price: 161.00, daysAgo: 90 } },
-        'META': { symbol: 'META', name: 'Meta Platforms Inc.', sector: 'tech', sectorTh: '💻 Tech/AI', price: 567.16, ema200: 495.20, distFromEma: 14.53, isActiveNear: false, lastTouch: { dateText: '25 เม.ย. 2024', price: 440.00, daysAgo: 192 } },
-        'TSLA': { symbol: 'TSLA', name: 'Tesla Inc.', sector: 'tech', sectorTh: '💻 Tech/AI', price: 248.98, ema200: 213.50, distFromEma: 16.62, isActiveNear: false, lastTouch: { dateText: '23 ต.ค. 2024', price: 218.00, daysAgo: 11 } },
-        'AMD': { symbol: 'AMD', name: 'Advanced Micro Devices', sector: 'tech', sectorTh: '💻 Tech/AI', price: 141.86, ema200: 147.20, distFromEma: -3.63, isActiveNear: true, lastTouch: { dateText: '29 ต.ค. 2024', price: 144.50, daysAgo: 5 } },
-        'QCOM': { symbol: 'QCOM', name: 'Qualcomm Inc.', sector: 'tech', sectorTh: '💻 Tech/AI', price: 166.50, ema200: 168.10, distFromEma: -0.95, isActiveNear: true, lastTouch: { dateText: '1 พ.ย. 2024', price: 165.20, daysAgo: 2 } },
-        'AVGO': { symbol: 'AVGO', name: 'Broadcom Inc.', sector: 'tech', sectorTh: '💻 Tech/AI', price: 172.40, ema200: 152.00, distFromEma: 13.42, isActiveNear: false, lastTouch: { dateText: '5 ส.ค. 2024', price: 135.00, daysAgo: 90 } },
-        'JPM': { symbol: 'JPM', name: 'JPMorgan Chase & Co.', sector: 'finance', sectorTh: '🏦 Finance', price: 221.75, ema200: 198.40, distFromEma: 11.77, isActiveNear: false, lastTouch: { dateText: '17 ม.ค. 2024', price: 168.00, daysAgo: 290 } },
-        'BAC': { symbol: 'BAC', name: 'Bank of America Corp.', sector: 'finance', sectorTh: '🏦 Finance', price: 42.15, ema200: 38.60, distFromEma: 9.20, isActiveNear: false, lastTouch: { dateText: '5 ส.ค. 2024', price: 36.80, daysAgo: 90 } },
-        'XOM': { symbol: 'XOM', name: 'Exxon Mobil Corporation', sector: 'energy', sectorTh: '⚡ Energy', price: 118.50, ema200: 114.20, distFromEma: 3.77, isActiveNear: true, lastTouch: { dateText: '10 ก.ย. 2024', price: 112.50, daysAgo: 54 } },
-        'CVX': { symbol: 'CVX', name: 'Chevron Corporation', sector: 'energy', sectorTh: '⚡ Energy', price: 153.20, ema200: 152.80, distFromEma: 0.26, isActiveNear: true, lastTouch: { dateText: '28 ต.ค. 2024', price: 150.80, daysAgo: 6 } },
-        'WMT': { symbol: 'WMT', name: 'Walmart Inc.', sector: 'consumer', sectorTh: '🛍️ Consumer', price: 82.30, ema200: 71.40, distFromEma: 15.27, isActiveNear: false, lastTouch: { dateText: '20 ก.พ. 2024', price: 58.00, daysAgo: 257 } },
-        'COST': { symbol: 'COST', name: 'Costco Wholesale Corp.', sector: 'consumer', sectorTh: '🛍️ Consumer', price: 890.50, ema200: 812.00, distFromEma: 9.67, isActiveNear: false, lastTouch: { dateText: '5 ส.ค. 2024', price: 785.00, daysAgo: 90 } },
-        'LLY': { symbol: 'LLY', name: 'Eli Lilly and Company', sector: 'healthcare', sectorTh: '🏥 Health', price: 830.20, ema200: 825.40, distFromEma: 0.58, isActiveNear: true, lastTouch: { dateText: '30 ต.ค. 2024', price: 815.00, daysAgo: 4 } },
-        'UNH': { symbol: 'UNH', name: 'UnitedHealth Group', sector: 'healthcare', sectorTh: '🏥 Health', price: 565.40, ema200: 535.20, distFromEma: 5.64, isActiveNear: true, lastTouch: { dateText: '15 ก.ค. 2024', price: 512.00, daysAgo: 111 } }
-    };
-
+    const seed = {};
     SP500_LEADERS.forEach(leader => {
-        if (!seed[leader.symbol]) {
-            seed[leader.symbol] = {
-                symbol: leader.symbol,
-                name: leader.name,
-                sector: leader.sector,
-                sectorTh: leader.sectorTh,
-                price: null,
-                ema200: null,
-                distFromEma: null,
-                isActiveNear: false,
-                lastTouch: null
-            };
-        }
+        seed[leader.symbol] = {
+            symbol: leader.symbol,
+            name: leader.name,
+            sector: leader.sector,
+            sectorTh: leader.sectorTh,
+            price: null,
+            ema200: null,
+            distFromEma: null,
+            isActiveNear: false,
+            lastTouch: null
+        };
     });
-
     emaScanResults = seed;
     renderEmaTable();
 }
@@ -2141,13 +2262,12 @@ async function scanEma200(forceRefresh = false) {
     if (btn) btn.disabled = true;
     if (icon) icon.classList.add('spinning');
 
-    // 1. Check local storage cache if not forcing refresh
     if (!forceRefresh) {
         try {
             const raw = localStorage.getItem(EMA_STORAGE_KEY);
             if (raw) {
                 const parsed = JSON.parse(raw);
-                if (parsed.data && (Date.now() - parsed.ts) < 21600000) { // 6 hours cache
+                if (parsed.data && (Date.now() - parsed.ts) < 3600000) { // 1 hour fresh cache
                     emaScanResults = parsed.data;
                     renderEmaTable();
                     if (timeLabel) timeLabel.textContent = `อัปเดต: ${new Date(parsed.ts).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' })} น.`;
@@ -2160,71 +2280,90 @@ async function scanEma200(forceRefresh = false) {
     }
 
     if (forceRefresh && typeof toast === 'function') {
-        toast('⏳ กำลังสแกนราคาและเส้น EMA 200 วัน...');
+        toast('⏳ กำลังสแกนราคาสดและเส้น EMA 200 วันครบ 35 ตัว...');
     }
 
-    // 2. Fetch daily candles for leaders in batches to prevent rate limit
-    const batchSize = 3;
-    for (let i = 0; i < SP500_LEADERS.length; i += batchSize) {
-        const batch = SP500_LEADERS.slice(i, i + batchSize);
-        await Promise.all(batch.map(async (leader) => {
-            try {
-                const yfUrl = `https://query2.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(leader.symbol)}?interval=1d&range=1y&includePrePost=false`;
-                const d = await fetchJsonWithProxy(yfUrl, 6000);
-                if (!d || !d.chart || !d.chart.result || !d.chart.result[0]) return;
-
-                const res = d.chart.result[0];
-                const closes = res.indicators.quote[0].close.filter(v => v != null);
-                const highs  = res.indicators.quote[0].high.filter(v => v != null);
-                const lows   = res.indicators.quote[0].low.filter(v => v != null);
-                const timestamps = res.timestamp || [];
-
-                if (closes.length < 200) return;
-
-                const emaSeries = calcSeriesEMA(closes, 200);
-                const currentEma = emaSeries[emaSeries.length - 1];
-                const currentPrice = res.meta.regularMarketPrice || closes[closes.length - 1];
-                const dist = ((currentPrice - currentEma) / currentEma) * 100;
-
-                // Find historical touches in the 1-year data
-                let lastTouch = null;
-                const nowMs = Date.now();
-                for (let k = closes.length - 1; k >= 199; k--) {
-                    const emaAtK = emaSeries[k];
-                    const lowAtK = lows[k];
-                    const highAtK = highs[k];
-                    if (lowAtK <= (emaAtK * 1.015) && highAtK >= (emaAtK * 0.985)) {
-                        const tsAtK = (timestamps[k] || 0) * 1000;
-                        const d = new Date(tsAtK);
-                        const daysAgo = Math.max(0, Math.floor((nowMs - tsAtK) / 86400000));
-                        lastTouch = {
-                            dateText: d.toLocaleDateString('th-TH', { day: 'numeric', month: 'short', year: 'numeric' }),
-                            price: closes[k],
-                            daysAgo: daysAgo
-                        };
-                        break;
-                    }
-                }
-
-                const isActiveNear = Math.abs(dist) <= 3.5 || (dist > 3.5 && dist <= 6.0 && (lastTouch && lastTouch.daysAgo <= 14));
-
-                emaScanResults[leader.symbol] = {
-                    symbol: leader.symbol,
-                    name: leader.name,
-                    sector: leader.sector,
-                    sectorTh: leader.sectorTh,
-                    price: currentPrice,
-                    ema200: currentEma,
-                    distFromEma: dist,
-                    isActiveNear: isActiveNear,
-                    lastTouch: lastTouch
-                };
-            } catch(e) {}
-        }));
+    // 1. Hydrate historical 1-year touch dates from server snapshot (same-origin, zero CORS)
+    const snap = await loadServerMarketSnapshot(forceRefresh);
+    if (snap && snap.ema200) {
+        SP500_LEADERS.forEach(ld => {
+            if (snap.ema200[ld.symbol]) {
+                emaScanResults[ld.symbol] = { ...snap.ema200[ld.symbol] };
+            }
+        });
         renderEmaTable();
     }
 
-    // Save scan cache
+    // 2. Live Real-Time Batch Update via TradingView Scanner (all 35 S&P 500 leaders in ONE Zero-CORS request!)
+    try {
+        const allSyms = SP500_LEADERS.map(l => l.symbol);
+        const tvMap = await tvScanMarket('america', allSyms);
+        const todayText = new Date().toLocaleDateString('th-TH', { day: 'numeric', month: 'short', year: 'numeric' });
+
+        SP500_LEADERS.forEach(ld => {
+            const live = tvMap[ld.symbol];
+            if (!live || live.regularPrice == null || live.ema200 == null) return;
+
+            const prevEntry = emaScanResults[ld.symbol] || {};
+            const price = live.regularPrice;
+            const ema200 = live.ema200;
+            const dist = ((price - ema200) / ema200) * 100;
+            let lastTouch = prevEntry.lastTouch || null;
+
+            if (Math.abs(dist) <= 1.5) {
+                lastTouch = { dateText: todayText, price, daysAgo: 0 };
+            }
+
+            const isActiveNear = Math.abs(dist) <= 3.5 || (dist > 3.5 && dist <= 6.0 && (lastTouch && lastTouch.daysAgo <= 14));
+            emaScanResults[ld.symbol] = {
+                symbol: ld.symbol,
+                name: ld.name,
+                sector: ld.sector,
+                sectorTh: ld.sectorTh,
+                price,
+                ema200,
+                distFromEma: dist,
+                isActiveNear,
+                lastTouch
+            };
+        });
+        renderEmaTable();
+    } catch (e) {}
+
+    // 3. On manual force refresh, also verify any missing 1Y touch dates via CNBC Harmony 1D Bars (Zero CORS)
+    if (forceRefresh) {
+        const missingTouch = SP500_LEADERS.filter(ld => !emaScanResults[ld.symbol]?.lastTouch);
+        const batchSize = 4;
+        const nowMs = Date.now();
+        for (let i = 0; i < missingTouch.length; i += batchSize) {
+            const batch = missingTouch.slice(i, i + batchSize);
+            await Promise.all(batch.map(async ld => {
+                try {
+                    const bars = await cnbcFetchBars(ld.symbol, '1Y', 7000);
+                    if (bars.length < 200) return;
+                    const closes = bars.map(b => b.close);
+                    const emaSeries = calcSeriesEMA(closes, 200);
+                    for (let k = bars.length - 1; k >= 199; k--) {
+                        const emaAtK = emaSeries[k];
+                        if (bars[k].low <= emaAtK * 1.015 && bars[k].high >= emaAtK * 0.985) {
+                            const d = new Date(bars[k].tsMs);
+                            const daysAgo = Math.max(0, Math.floor((nowMs - bars[k].tsMs) / 86400000));
+                            if (emaScanResults[ld.symbol]) {
+                                emaScanResults[ld.symbol].lastTouch = {
+                                    dateText: d.toLocaleDateString('th-TH', { day: 'numeric', month: 'short', year: 'numeric' }),
+                                    price: bars[k].close,
+                                    daysAgo
+                                };
+                            }
+                            break;
+                        }
+                    }
+                } catch (e) {}
+            }));
+            renderEmaTable();
+        }
+    }
+
     try {
         localStorage.setItem(EMA_STORAGE_KEY, JSON.stringify({
             data: emaScanResults,
@@ -2241,10 +2380,13 @@ async function scanEma200(forceRefresh = false) {
     }
 }
 
-
+/* ══════════════════════════════════════════
+   GLOBAL MACRO DRIVERS (REAL-TIME ENGINE)
+══════════════════════════════════════════ */
 const MASTER_MACRO_DRIVERS = [
     {
         sym: '^TNX',
+        tvSym: 'TVC:US10Y',
         name: 'US 10-Year Treasury Yield',
         label: '🇺🇸 Bond Yield 10 ปี (US10Y)',
         unit: '%',
@@ -2267,6 +2409,7 @@ const MASTER_MACRO_DRIVERS = [
     },
     {
         sym: 'DX-Y.NYB',
+        tvSym: 'TVC:DXY',
         name: 'US Dollar Index (DXY)',
         label: '💵 ดัชนีดอลลาร์ (DXY Index)',
         unit: '',
@@ -2289,6 +2432,7 @@ const MASTER_MACRO_DRIVERS = [
     },
     {
         sym: '^VIX',
+        tvSym: 'CBOE:VIX',
         name: 'CBOE Volatility Index (VIX)',
         label: '😱 ดัชนีความกลัว (VIX Index)',
         unit: '',
@@ -2315,6 +2459,7 @@ const MASTER_MACRO_DRIVERS = [
     },
     {
         sym: 'CL=F',
+        tvSym: 'NYMEX:CL1!',
         name: 'Crude Oil WTI',
         label: '🛢️ ราคาน้ำมันดิบ WTI (Crude Oil)',
         unit: '$',
@@ -2337,6 +2482,7 @@ const MASTER_MACRO_DRIVERS = [
     },
     {
         sym: '^GSPC',
+        tvSym: 'SP:SPX',
         name: 'S&P 500 Index',
         label: '📈 ดัชนี S&P 500 (US Market)',
         unit: '',
@@ -2355,6 +2501,7 @@ const MASTER_MACRO_DRIVERS = [
     },
     {
         sym: 'XAUUSD',
+        tvSym: 'OANDA:XAUUSD',
         name: 'Gold Spot (XAU/USD)',
         label: '🥇 ราคาทองคำ Spot (XAU/USD)',
         unit: '$',
@@ -2423,38 +2570,45 @@ function renderMacroDrivers(driversData) {
 
 async function fetchMacroDrivers() {
     const timeLabel = document.getElementById('macroDriversTime');
-
-    // 1. Instant initial render so table is never empty
     renderMacroDrivers(MASTER_MACRO_DRIVERS);
 
-    // 2. Fetch live data asynchronously for all 6 drivers
     try {
+        // 1. Batch fetch all 6 global drivers via TradingView Global Scanner (Zero CORS)
+        const tvTickers = MASTER_MACRO_DRIVERS.map(d => d.tvSym);
+        const [tvRes, cnbcRes] = await Promise.all([
+            tvScanMarket('global', [], tvTickers),
+            cnbcFetchQuotes(MASTER_MACRO_DRIVERS.map(d => d.sym))
+        ]);
+
         const results = await Promise.all(MASTER_MACRO_DRIVERS.map(async d => {
-            try {
-                if (d.sym === 'XAUUSD') {
-                    try {
-                        const bRes = await fetch('https://api.binance.com/api/v3/ticker/24hr?symbol=PAXGUSDT');
-                        if (bRes.ok) {
-                            const bJson = await bRes.json();
-                            const price = parseFloat(bJson.lastPrice);
-                            const prev = parseFloat(bJson.prevClosePrice) || price;
-                            const change = price - prev;
-                            const changePct = parseFloat(bJson.priceChangePercent) || (prev ? (change / prev) * 100 : 0);
-                            return { ...d, price, change, changePct, ok: true };
-                        }
-                    } catch(e) {}
+            if (d.sym === 'XAUUSD') {
+                const tvGold = tvRes[d.tvSym];
+                if (tvGold && tvGold.regularPrice != null) {
+                    return { ...d, price: tvGold.regularPrice, change: tvGold.change, changePct: tvGold.changePct, ok: true };
                 }
-                const url = 'https://query2.finance.yahoo.com/v8/finance/chart/' + encodeURIComponent(d.sym === 'XAUUSD' ? 'GC=F' : d.sym) + '?interval=1d&range=1d';
-                const res = await fetchJsonWithProxy(url, 6000);
-                if (res && res.chart && res.chart.result && res.chart.result[0]) {
-                    const meta = res.chart.result[0].meta;
-                    const price = meta.regularMarketPrice;
-                    const prev = meta.previousClose || meta.chartPreviousClose || price;
-                    const change = price && prev ? price - prev : 0;
-                    const changePct = prev ? (change / prev) * 100 : 0;
-                    return { ...d, price, change, changePct, ok: true };
-                }
-            } catch(e) {}
+                try {
+                    const bRes = await fetch('https://api.binance.com/api/v3/ticker/24hr?symbol=PAXGUSDT');
+                    if (bRes.ok) {
+                        const bJson = await bRes.json();
+                        const price = parseFloat(bJson.lastPrice);
+                        const prev = parseFloat(bJson.prevClosePrice) || price;
+                        const change = price - prev;
+                        const changePct = parseFloat(bJson.priceChangePercent) || (prev ? (change / prev) * 100 : 0);
+                        return { ...d, price, change, changePct, ok: true };
+                    }
+                } catch(e) {}
+            }
+
+            const tvItem = tvRes[d.tvSym];
+            if (tvItem && tvItem.regularPrice != null) {
+                return { ...d, price: tvItem.regularPrice, change: tvItem.change, changePct: tvItem.changePct, ok: true };
+            }
+
+            const cItem = cnbcRes[d.sym];
+            if (cItem && cItem.price != null) {
+                return { ...d, price: cItem.price, change: cItem.change, changePct: cItem.changePct, ok: true };
+            }
+
             return { ...d, price: null, change: 0, changePct: 0, ok: false };
         }));
 
@@ -2465,7 +2619,7 @@ async function fetchMacroDrivers() {
             timeLabel.textContent = `อัปเดต: ${now.toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' })} น.`;
         }
     } catch(e) {
-        console.warn('Macro drivers live fetch failed', e);
+        console.warn('Macro drivers live fetch fallback', e);
         renderMacroDrivers(MASTER_MACRO_DRIVERS);
     }
 }
@@ -2718,66 +2872,57 @@ function renderSectorRecap(usData, thData) {
 async function fetchSectorRecap() {
     const timeLabel = document.getElementById('sectorRecapTime');
 
-    // 1. Instant baseline render so table is NEVER empty
     const usData = JSON.parse(JSON.stringify(MASTER_US_SECTORS));
     const thData = JSON.parse(JSON.stringify(MASTER_TH_SECTORS));
     renderSectorRecap(usData, thData);
 
     try {
-        // 2. Fetch US ETFs & top stocks live (fast timeout)
-        const usFetches = usData.map(async sec => {
-            try {
-                const res = await fetchJsonWithProxy(`https://query2.finance.yahoo.com/v8/finance/chart/${sec.etf}?interval=1d&range=1d`, 4000);
-                if (res && res.chart && res.chart.result && res.chart.result[0]) {
-                    const meta = res.chart.result[0].meta;
-                    const price = meta.regularMarketPrice;
-                    const prev = meta.previousClose || meta.chartPreviousClose || price;
-                    sec.price = price;
-                    sec.changePct = prev ? ((price - prev) / prev) * 100 : 0;
-                }
-            } catch(e) {}
-
-            // Fetch top stocks in parallel
-            await Promise.all(sec.stocks.map(async s => {
-                try {
-                    const sRes = await fetchJsonWithProxy(`https://query2.finance.yahoo.com/v8/finance/chart/${s.sym}?interval=1d&range=1d`, 4000);
-                    if (sRes && sRes.chart && sRes.chart.result && sRes.chart.result[0]) {
-                        const meta = sRes.chart.result[0].meta;
-                        const price = meta.regularMarketPrice;
-                        const prev = meta.previousClose || meta.chartPreviousClose || price;
-                        s.price = price;
-                        s.changePct = prev ? ((price - prev) / prev) * 100 : 0;
-                    }
-                } catch(e) {}
-            }));
+        const allUsSyms = [];
+        usData.forEach(sec => {
+            allUsSyms.push(sec.etf);
+            sec.stocks.forEach(s => allUsSyms.push(s.sym));
         });
 
-        // 3. Fetch Thai sector top stocks live
-        const thFetches = thData.map(async sec => {
+        const allThSyms = [];
+        thData.forEach(sec => {
+            sec.stocks.forEach(s => allThSyms.push(s.sym));
+        });
+
+        const [usTvMap, thTvMap] = await Promise.all([
+            tvScanMarket('america', allUsSyms),
+            tvScanMarket('thailand', allThSyms)
+        ]);
+
+        usData.forEach(sec => {
+            const etfInfo = usTvMap[sec.etf];
+            if (etfInfo && etfInfo.regularPrice != null) {
+                sec.price = etfInfo.regularPrice;
+                sec.changePct = etfInfo.changePct || 0;
+            }
+            sec.stocks.forEach(s => {
+                const stInfo = usTvMap[s.sym];
+                if (stInfo && stInfo.regularPrice != null) {
+                    s.price = stInfo.regularPrice;
+                    s.changePct = stInfo.changePct || 0;
+                }
+            });
+        });
+
+        thData.forEach(sec => {
             let totalPct = 0;
             let count = 0;
-
-            await Promise.all(sec.stocks.map(async s => {
-                try {
-                    const sRes = await fetchJsonWithProxy(`https://query2.finance.yahoo.com/v8/finance/chart/${s.sym}?interval=1d&range=1d`, 4000);
-                    if (sRes && sRes.chart && sRes.chart.result && sRes.chart.result[0]) {
-                        const meta = sRes.chart.result[0].meta;
-                        const price = meta.regularMarketPrice;
-                        const prev = meta.previousClose || meta.chartPreviousClose || price;
-                        s.price = price;
-                        s.changePct = prev ? ((price - prev) / prev) * 100 : 0;
-                        totalPct += s.changePct;
-                        count++;
-                    }
-                } catch(e) {}
-            }));
-
+            sec.stocks.forEach(s => {
+                const stInfo = thTvMap[s.sym];
+                if (stInfo && stInfo.regularPrice != null) {
+                    s.price = stInfo.regularPrice;
+                    s.changePct = stInfo.changePct || 0;
+                    totalPct += s.changePct;
+                    count++;
+                }
+            });
             sec.changePct = count > 0 ? totalPct / count : 0;
         });
 
-        await Promise.all([...usFetches, ...thFetches]);
-
-        // Re-render with live data
         renderSectorRecap(usData, thData);
 
         const now = new Date();
@@ -2785,7 +2930,7 @@ async function fetchSectorRecap() {
             timeLabel.textContent = `อัปเดต: ${now.toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' })} น.`;
         }
     } catch(e) {
-        console.warn('Sector recap live update failed', e);
+        console.warn('Sector recap live update fallback', e);
         renderSectorRecap(MASTER_US_SECTORS, MASTER_TH_SECTORS);
     }
 }
@@ -3136,7 +3281,6 @@ async function loadAndRenderChart(symbol, period) {
     if (!container) return;
     container.innerHTML = '<div style="display:flex;align-items:center;justify-content:center;height:100%;color:#64748b;font-size:0.75rem;">⏳ กำลังโหลดกราฟ...</div>';
 
-    /* Update period button states */
     ['1D','5D','1M','3M','6M','1Y'].forEach(p => {
         const btn = document.getElementById('chart-btn-' + p);
         if (!btn) return;
@@ -3145,42 +3289,95 @@ async function loadAndRenderChart(symbol, period) {
         btn.style.borderColor  = p === period ? 'var(--accent-blue)' : 'var(--border)';
     });
 
-    const { interval, range } = CHART_RANGES[period];
-    const yfUrl = `https://query2.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}?interval=${interval}&range=${range}&includePrePost=false`;
-
-    let timestamps = [], closes = [], meta = null;
+    const isTH = symbol.endsWith('.BK');
+    const currency = isTH ? '฿' : '$';
+    let labels = [];
+    let data = [];
 
     try {
-        const d = await fetchJsonWithProxy(yfUrl, 8000);
-        const result = d?.chart?.result?.[0];
-        if (result) {
-            meta       = result.meta;
-            timestamps = result.timestamp || [];
-            closes     = result.indicators?.quote?.[0]?.close || [];
+        // 1. Crypto or Gold Spot -> Binance Native CORS Klines
+        if (isCryptoPair(symbol) || symbol === 'XAUUSD' || symbol === 'GC=F') {
+            const bSym = toBinanceSymbol(symbol);
+            const bCfg = {
+                '1D': { intv: '15m', lim: 96  },
+                '5D': { intv: '1h',  lim: 120 },
+                '1M': { intv: '1d',  lim: 30  },
+                '3M': { intv: '1d',  lim: 90  },
+                '6M': { intv: '1d',  lim: 180 },
+                '1Y': { intv: '1d',  lim: 365 }
+            }[period] || { intv: '1h', lim: 120 };
+
+            const r = await fetch(`https://api.binance.com/api/v3/klines?symbol=${encodeURIComponent(bSym)}&interval=${bCfg.intv}&limit=${bCfg.lim}`);
+            if (r.ok) {
+                const klines = await r.json();
+                if (Array.isArray(klines) && klines.length > 1) {
+                    labels = klines.map(k => {
+                        const d = new Date(k[0]);
+                        return period === '1D'
+                            ? d.toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' })
+                            : d.toLocaleDateString('th-TH', { month: 'short', day: 'numeric' });
+                    });
+                    data = klines.map(k => parseFloat(k[4]));
+                }
+            }
+        }
+        // 2. Thai SET Stocks (.BK) -> TradingView Thailand Native Milestones
+        else if (isTH) {
+            let tvInfo = tvQuoteCache[symbol];
+            if (!tvInfo) {
+                const m = await tvScanMarket('thailand', [symbol]);
+                tvInfo = m[symbol];
+            }
+            if (tvInfo && tvInfo.regularPrice != null) {
+                const cur = tvInfo.regularPrice;
+                const prev = tvInfo.prevClose || cur;
+                const openP = tvInfo.open || prev;
+                const fromPerf = pct => (pct != null ? cur / (1 + pct / 100) : null);
+                const pW  = fromPerf(tvInfo.perf?.w)  || tvInfo.ma20  || prev;
+                const p1M = fromPerf(tvInfo.perf?.m1) || tvInfo.ma20  || pW;
+                const p3M = fromPerf(tvInfo.perf?.m3) || tvInfo.ma50  || p1M;
+                const p6M = fromPerf(tvInfo.perf?.m6) || tvInfo.ma100 || p3M;
+                const p1Y = fromPerf(tvInfo.perf?.y1) || tvInfo.ma200 || p6M;
+
+                let pts = [];
+                if (period === '1D') {
+                    pts = [['วันก่อน', prev], ['ราคาเปิด', openP], ['ล่าสุด', cur]];
+                } else if (period === '5D') {
+                    pts = [['5 วันก่อน', pW], ['ค่าเฉลี่ยสั้น', (pW + prev) / 2], ['วันก่อน', prev], ['เปิดตลาด', openP], ['ล่าสุด', cur]];
+                } else if (period === '1M') {
+                    pts = [['1 เดือนก่อน', p1M], ['MA20', tvInfo.ma20 || (p1M + pW) / 2], ['1 สัปดาห์ก่อน', pW], ['วันก่อน', prev], ['ล่าสุด', cur]];
+                } else if (period === '3M') {
+                    pts = [['3 เดือนก่อน', p3M], ['MA50', tvInfo.ma50 || (p3M + p1M) / 2], ['1 เดือนก่อน', p1M], ['1 สัปดาห์ก่อน', pW], ['ล่าสุด', cur]];
+                } else if (period === '6M') {
+                    pts = [['6 เดือนก่อน', p6M], ['3 เดือนก่อน', p3M], ['1 เดือนก่อน', p1M], ['1 สัปดาห์ก่อน', pW], ['ล่าสุด', cur]];
+                } else {
+                    pts = [['1 ปีก่อน', p1Y], ['6 เดือนก่อน', p6M], ['3 เดือนก่อน', p3M], ['1 เดือนก่อน', p1M], ['1 สัปดาห์ก่อน', pW], ['ล่าสุด', cur]];
+                }
+                labels = pts.map(x => x[0]);
+                data = pts.map(x => Number(x[1].toFixed(2)));
+            }
+        }
+        // 3. US Stocks, ETFs, Indices & FX -> CNBC Harmony Bars (Native ACAO: *)
+        else {
+            const bars = await cnbcFetchBars(symbol, period, 8000);
+            if (bars.length > 0) {
+                labels = bars.map(b => {
+                    const d = new Date(b.tsMs);
+                    if (period === '1D') return d.toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' });
+                    return d.toLocaleDateString('th-TH', { month: 'short', day: 'numeric' });
+                });
+                data = bars.map(b => b.close);
+            }
         }
     } catch(e) {
         container.innerHTML = '<div style="display:flex;align-items:center;justify-content:center;height:100%;color:#64748b;font-size:0.75rem;">⚠️ ไม่สามารถโหลดกราฟได้</div>';
         return;
     }
 
-    if (!timestamps.length) {
+    if (!data.length) {
         container.innerHTML = '<div style="display:flex;align-items:center;justify-content:center;height:100%;color:#64748b;font-size:0.75rem;">⚠️ ไม่มีข้อมูลกราฟในช่วงนี้</div>';
         return;
     }
-
-    /* Prepare labels and filter null closes */
-    const isTH    = symbol.endsWith('.BK');
-    const currency = isTH ? '฿' : '$';
-    const points   = timestamps
-        .map((ts, i) => ({ ts, c: closes[i] }))
-        .filter(p => p.c != null);
-
-    const labels = points.map(p => {
-        const d = new Date(p.ts * 1000);
-        if (period === '1D') return d.toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' });
-        return d.toLocaleDateString('th-TH', { month: 'short', day: 'numeric' });
-    });
-    const data   = points.map(p => p.c);
 
     const firstClose  = data[0];
     const lastClose   = data[data.length - 1];
@@ -3188,7 +3385,6 @@ async function loadAndRenderChart(symbol, period) {
     const lineColor   = isUp ? '#059669' : '#dc2626';
     const fillColor   = isUp ? 'rgba(5,150,105,0.08)' : 'rgba(220,38,38,0.08)';
 
-    /* Render canvas */
     container.innerHTML = '<canvas id="yf-canvas" style="width:100%;height:100%;"></canvas>';
     const ctx = document.getElementById('yf-canvas').getContext('2d');
 
@@ -3203,7 +3399,7 @@ async function loadAndRenderChart(symbol, period) {
                 borderColor:     lineColor,
                 backgroundColor: fillColor,
                 borderWidth: 2,
-                pointRadius: 0,
+                pointRadius: data.length <= 8 ? 3 : 0,
                 pointHoverRadius: 4,
                 fill: true,
                 tension: 0.35,
@@ -3212,7 +3408,7 @@ async function loadAndRenderChart(symbol, period) {
         options: {
             responsive: true,
             maintainAspectRatio: false,
-            animation: { duration: 500 },
+            animation: { duration: 400 },
             plugins: {
                 legend: { display: false },
                 tooltip: {
@@ -3255,161 +3451,166 @@ async function loadAndRenderChart(symbol, period) {
 }
 
 /* ══════════════════════════════════════════
-   TECHNICAL ANALYSIS ENGINE
-   Fetches real OHLCV from Yahoo Finance → computes:
-   • RSI(14)
-   • MA20 / MA50 / MA100 / MA200
-   • Support / Resistance from 30-90 day High/Low
+   TECHNICAL ANALYSIS ENGINE (ZERO-CORS)
+   Computes RSI(14), MA20/50/100/200, MACD,
+   and 30/90-day Support & Resistance
 ══════════════════════════════════════════ */
+function computeTechnicalsFromOHLC(closes, highs, lows, regularPrice, prevClose) {
+    if (!closes || closes.length < 20) return null;
+    const ma = (arr, n) => {
+        if (arr.length < n) return null;
+        const slice = arr.slice(-n);
+        return slice.reduce((s, v) => s + v, 0) / n;
+    };
+    const ma20  = ma(closes, 20);
+    const ma50  = ma(closes, 50);
+    const ma100 = ma(closes, 100);
+    const ma200 = ma(closes, 200);
+    const lastClose = closes[closes.length - 1];
+    const regP = regularPrice || lastClose;
+    const prvP = prevClose || (closes.length >= 2 ? closes[closes.length - 2] : lastClose);
+
+    const calcRSI = (arr, period = 14) => {
+        if (arr.length < period + 1) return null;
+        const slice = arr.slice(-(period + 1));
+        let gains = 0, losses = 0;
+        for (let i = 1; i < slice.length; i++) {
+            const diff = slice[i] - slice[i - 1];
+            if (diff > 0) gains += diff; else losses -= diff;
+        }
+        const avgG = gains / period;
+        const avgL = losses / period;
+        if (avgL === 0) return 100;
+        const rs = avgG / avgL;
+        return 100 - (100 / (1 + rs));
+    };
+    const rsi = calcRSI(closes);
+
+    const calcMACD = (arr) => {
+        if (arr.length < 35) return null;
+        const k12 = 2 / 13, k26 = 2 / 27, k9 = 2 / 10;
+        let ema12 = arr[0], ema26 = arr[0];
+        const macdArr = [];
+        for (let i = 0; i < arr.length; i++) {
+            ema12 = arr[i] * k12 + ema12 * (1 - k12);
+            ema26 = arr[i] * k26 + ema26 * (1 - k26);
+            macdArr.push(ema12 - ema26);
+        }
+        const macdLine = macdArr[macdArr.length - 1];
+        let signalLine = macdArr[0];
+        for (let i = 0; i < macdArr.length; i++) {
+            signalLine = macdArr[i] * k9 + signalLine * (1 - k9);
+        }
+        return { macdLine, signalLine, hist: macdLine - signalLine };
+    };
+    const macd = calcMACD(closes);
+
+    const support30 = Math.min(...lows.slice(-30));
+    const resist30  = Math.max(...highs.slice(-30));
+    const support90 = Math.min(...lows.slice(-90));
+    const resist90  = Math.max(...highs.slice(-90));
+
+    let techScore = 0;
+    if (rsi !== null) {
+        if (rsi < 40) techScore += 2;
+        else if (rsi > 65) techScore -= 2;
+    }
+    if (ma20  && regP > ma20)  techScore++;
+    if (ma50  && regP > ma50)  techScore++;
+    if (ma100 && regP > ma100) techScore++;
+    if (ma200 && regP > ma200) techScore++;
+    if (ma20 && ma50 && ma20 > ma50) techScore++;
+    if (ma20 && ma50 && ma20 < ma50) techScore--;
+
+    return { rsi, ma20, ma50, ma100, ma200, lastClose, support30, resist30, support90, resist90, techScore, macd, regularPrice: regP, prevClose: prvP };
+}
+
 async function fetchTechnicals(symbol) {
     try {
-        let closes = [], highs = [], lows = [], regularPrice = 0, prevClose = 0;
-
-        // Specialized Live Spot Gold (XAUUSD) Engine via Paxos/Binance Physical Gold Feed
+        // 1. Live Spot Gold (XAUUSD) via TradingView OANDA:XAUUSD & Binance PAXGUSDT
         if (symbol === 'XAUUSD' || symbol === 'XAU/USD' || symbol === 'GC=F') {
+            try {
+                const tvG = await tvScanMarket('global', [], ['OANDA:XAUUSD']);
+                if (tvG['OANDA:XAUUSD'] && tvG['OANDA:XAUUSD'].regularPrice) {
+                    return tvG['OANDA:XAUUSD'];
+                }
+            } catch (e) {}
             try {
                 const kRes = await fetch('https://api.binance.com/api/v3/klines?symbol=PAXGUSDT&interval=1d&limit=250');
                 if (kRes.ok) {
                     const klines = await kRes.json();
                     if (Array.isArray(klines) && klines.length >= 20) {
-                        closes = klines.map(k => parseFloat(k[4]));
-                        highs  = klines.map(k => parseFloat(k[2]));
-                        lows   = klines.map(k => parseFloat(k[3]));
-
+                        const closes = klines.map(k => parseFloat(k[4]));
+                        const highs  = klines.map(k => parseFloat(k[2]));
+                        const lows   = klines.map(k => parseFloat(k[3]));
+                        let regularPrice = closes[closes.length - 1];
+                        let prevClose = closes[closes.length - 2];
                         const tRes = await fetch('https://api.binance.com/api/v3/ticker/24hr?symbol=PAXGUSDT');
                         if (tRes.ok) {
                             const tick = await tRes.json();
-                            regularPrice = parseFloat(tick.lastPrice) || closes[closes.length - 1];
-                            prevClose = parseFloat(tick.prevClosePrice) || closes[closes.length - 2];
-                        } else {
-                            regularPrice = closes[closes.length - 1];
-                            prevClose = closes[closes.length - 2];
+                            regularPrice = parseFloat(tick.lastPrice) || regularPrice;
+                            prevClose = parseFloat(tick.prevClosePrice) || prevClose;
                         }
+                        return computeTechnicalsFromOHLC(closes, highs, lows, regularPrice, prevClose);
                     }
                 }
-            } catch(be) {
-                console.warn('Binance spot gold fetch fallback', be);
+            } catch(be) {}
+        }
+
+        // 2. USD/THB Forex via TradingView FX_IDC:USDTHB + CNBC THB= Bars fallback
+        if (symbol === 'USDTHB=X' || symbol === 'USDTHB' || symbol === 'USD/THB') {
+            const tvFx = await tvScanMarket('global', [], ['FX_IDC:USDTHB']);
+            if (tvFx['FX_IDC:USDTHB'] && tvFx['FX_IDC:USDTHB'].regularPrice) {
+                return tvFx['FX_IDC:USDTHB'];
+            }
+            const bars = await cnbcFetchBars('USDTHB=X', '1Y');
+            if (bars.length >= 20) {
+                return computeTechnicalsFromOHLC(bars.map(b => b.close), bars.map(b => b.high), bars.map(b => b.low));
             }
         }
 
-        // Standard Yahoo Finance Engine
-        if (closes.length < 20) {
-            const yfUrl = `https://query2.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol === 'XAUUSD' ? 'GC=F' : symbol)}?interval=1d&range=1y&includePrePost=false`;
-            const d = await fetchJsonWithProxy(yfUrl, 8000);
-            if (!d) return null;
-            const result = d?.chart?.result?.[0];
-            if (!result) return null;
-
-            closes = result.indicators.quote[0].close.filter(v => v != null);
-            highs  = result.indicators.quote[0].high.filter(v => v != null);
-            lows   = result.indicators.quote[0].low.filter(v => v != null);
-            if (closes.length < 20) return null;
-
-            const lastClose = closes[closes.length - 1];
-            regularPrice = result.meta.regularMarketPrice || lastClose;
-            prevClose = result.meta.previousClose || lastClose;
-            if (closes.length >= 2) {
-                const timestamps = result.timestamp || [];
-                if (timestamps.length > 0) {
-                    const lastTs = timestamps[timestamps.length - 1] * 1000;
-                    const lastDate = new Date(lastTs).toDateString();
-                    const todayDate = new Date().toDateString();
-                    
-                    if (lastDate === todayDate) {
-                        prevClose = closes[closes.length - 2];
-                    } else {
-                        prevClose = closes[closes.length - 1];
+        // 3. Crypto Pairs (BTC-USD, ETH-USD, etc.) via Binance Klines
+        if (isCryptoPair(symbol)) {
+            const bSym = toBinanceSymbol(symbol);
+            const [kRes, tRes] = await Promise.all([
+                fetch(`https://api.binance.com/api/v3/klines?symbol=${encodeURIComponent(bSym)}&interval=1d&limit=250`),
+                fetch(`https://api.binance.com/api/v3/ticker/24hr?symbol=${encodeURIComponent(bSym)}`)
+            ]);
+            if (kRes.ok) {
+                const klines = await kRes.json();
+                if (Array.isArray(klines) && klines.length >= 20) {
+                    const closes = klines.map(k => parseFloat(k[4]));
+                    const highs  = klines.map(k => parseFloat(k[2]));
+                    const lows   = klines.map(k => parseFloat(k[3]));
+                    let regP = closes[closes.length - 1], prvP = closes[closes.length - 2];
+                    if (tRes && tRes.ok) {
+                        const tk = await tRes.json();
+                        regP = parseFloat(tk.lastPrice) || regP;
+                        prvP = parseFloat(tk.prevClosePrice) || prvP;
                     }
-                } else {
-                    prevClose = closes[closes.length - 2];
+                    return computeTechnicalsFromOHLC(closes, highs, lows, regP, prvP);
                 }
             }
         }
 
-        /* ── Moving Averages ── */
-        const ma = (arr, n) => {
-            if (arr.length < n) return null;
-            const slice = arr.slice(-n);
-            return slice.reduce((s, v) => s + v, 0) / n;
-        };
-        const ma20  = ma(closes, 20);
-        const ma50  = ma(closes, 50);
-        const ma100 = ma(closes, 100);
-        const ma200 = ma(closes, 200);
-        const lastClose = closes[closes.length - 1];
-
-        /* ── RSI(14) ── */
-        const calcRSI = (arr, period = 14) => {
-            if (arr.length < period + 1) return null;
-            const slice = arr.slice(-(period + 1));
-            let gains = 0, losses = 0;
-            for (let i = 1; i < slice.length; i++) {
-                const diff = slice[i] - slice[i - 1];
-                if (diff > 0) gains += diff; else losses -= diff;
-            }
-            const avgG = gains / period;
-            const avgL = losses / period;
-            if (avgL === 0) return 100;
-            const rs = avgG / avgL;
-            return 100 - (100 / (1 + rs));
-        };
-        const rsi = calcRSI(closes);
-
-        /* ── MACD (12, 26, 9) ── */
-        const calcMACD = (arr) => {
-            if (arr.length < 35) return null;
-            let k12 = 2 / 13;
-            let k26 = 2 / 27;
-            let currentEma12 = arr[0];
-            let currentEma26 = arr[0];
-            
-            const macdLineArr = [];
-            for (let i = 0; i < arr.length; i++) {
-                currentEma12 = arr[i] * k12 + currentEma12 * (1 - k12);
-                currentEma26 = arr[i] * k26 + currentEma26 * (1 - k26);
-                macdLineArr.push(currentEma12 - currentEma26);
-            }
-            
-            const macdLine = macdLineArr[macdLineArr.length - 1];
-            
-            let k9 = 2 / 10;
-            let signalLine = macdLineArr[0];
-            for (let i = 0; i < macdLineArr.length; i++) {
-                signalLine = macdLineArr[i] * k9 + signalLine * (1 - k9);
-            }
-            
-            const hist = macdLine - signalLine;
-            return { macdLine, signalLine, hist };
-        };
-        const macd = calcMACD(closes);
-
-        /* ── Support / Resistance (30-day & 90-day) ── */
-        const last30Lows  = lows.slice(-30);
-        const last30Highs = highs.slice(-30);
-        const last90Lows  = lows.slice(-90);
-        const last90Highs = highs.slice(-90);
-
-        const support30  = Math.min(...last30Lows);
-        const resist30   = Math.max(...last30Highs);
-        const support90  = Math.min(...last90Lows);
-        const resist90   = Math.max(...last90Highs);
-
-        /* ── Signal ── */
-        let techScore = 0;
-        if (rsi !== null) {
-            if (rsi < 40)  techScore += 2;   // oversold → bullish
-            else if (rsi > 65) techScore -= 2; // overbought → bearish
+        // 4. Thai SET Stocks (.BK) via TradingView Thailand Scanner
+        if (symbol.endsWith('.BK')) {
+            const thMap = await tvScanMarket('thailand', [symbol]);
+            if (thMap[symbol]) return thMap[symbol];
+            return null;
         }
-        if (ma20  && lastClose > ma20)  techScore++;
-        if (ma50  && lastClose > ma50)  techScore++;
-        if (ma100 && lastClose > ma100) techScore++;
-        if (ma200 && lastClose > ma200) techScore++;
-        if (ma20 && ma50 && ma20 > ma50) techScore++;  // Golden cross region
-        if (ma20 && ma50 && ma20 < ma50) techScore--;  // Death cross region
 
-        return { rsi, ma20, ma50, ma100, ma200, lastClose, support30, resist30, support90, resist90, techScore, macd, regularPrice, prevClose };
+        // 5. US Stocks & ETFs via TradingView America Scanner (Primary) + CNBC 1Y Bars (Fallback)
+        const usMap = await tvScanMarket('america', [symbol]);
+        if (usMap[symbol]) return usMap[symbol];
+
+        const bars = await cnbcFetchBars(symbol, '1Y', 7500);
+        if (bars.length >= 20) {
+            return computeTechnicalsFromOHLC(bars.map(b => b.close), bars.map(b => b.high), bars.map(b => b.low));
+        }
+        return null;
     } catch(e) {
-        console.warn('[technicals] failed', e.message);
+        console.warn('[technicals] fallback', e.message);
         return null;
     }
 }
@@ -3425,16 +3626,14 @@ async function searchStockPrice() {
         return;
     }
 
-    // Auto-append .BK suffix for Thai Stocks if not typed
-    if (searchMarket === 'TH' && !symbol.endsWith('.BK')) {
+    if (searchMarket === 'TH' && !symbol.endsWith('.BK') && !isCryptoPair(symbol)) {
         symbol = symbol + '.BK';
     }
     
-    // Set loading states
     resultBox.innerHTML = `
         <div style="display:flex; flex-direction:column; align-items:center; gap:0.5rem; width:100%;">
             <span class="spinning" style="font-size:1.2rem;">⏳</span>
-            <span>กำลังค้นหาราคาของ ${symbol}...</span>
+            <span>กำลังค้นหาราคาสดของ ${esc(symbol)}...</span>
         </div>`;
         
     analysisContent.innerHTML = `
@@ -3446,16 +3645,18 @@ async function searchStockPrice() {
     let price = null;
     let change = null;
     let changePercent = null;
+    let companyName = '';
+    let preloadedTech = null;
     let tdKey = null;
     
     try {
         tdKey = localStorage.getItem('pnws_twelvedata_key');
     } catch(e) {}
 
-    // 1. Try Twelve Data first if key exists (Note: Thai stocks might fail on free tier)
+    // 1. Optional Twelve Data API key if user configured it
     if (tdKey && !symbol.endsWith('.BK')) {
         try {
-            const url = `https://api.twelvedata.com/quote?symbol=${symbol}&apikey=${tdKey}`;
+            const url = `https://api.twelvedata.com/quote?symbol=${encodeURIComponent(symbol)}&apikey=${encodeURIComponent(tdKey)}`;
             const r = await fetch(url);
             if (r.ok) {
                 const d = await r.json();
@@ -3463,39 +3664,95 @@ async function searchStockPrice() {
                     price = parseFloat(d.close || d.price);
                     change = parseFloat(d.change || 0);
                     changePercent = parseFloat(d.percent_change || 0);
+                    companyName = d.name || '';
                 }
             }
-        } catch(e) {
-            console.warn('Twelve Data search failed', e);
-        }
+        } catch(e) {}
     }
 
-    // 2. Fallback to Yahoo Finance via multi-proxy
+    // 2. Zero-CORS Native Multi-Engine Lookup (TradingView Scanner + CNBC Real-Time + Binance Crypto)
     if (!price) {
-        try {
-            const url = 'https://query2.finance.yahoo.com/v8/finance/chart/' + encodeURIComponent(symbol) + '?interval=1d&range=1d';
-            const d = await fetchJsonWithProxy(url, 6000);
-            if (d && d.chart && d.chart.result && d.chart.result[0]) {
-                const result = d.chart.result[0];
-                const meta = result.meta;
-                price = meta.regularMarketPrice;
-                const prevClose = meta.previousClose || meta.chartPreviousClose;
-                if (price && prevClose) {
-                    change = price - prevClose;
-                    changePercent = (change / prevClose) * 100;
+        if (symbol === 'XAUUSD' || symbol === 'XAU/USD' || symbol === 'GC=F') {
+            const gTech = await fetchTechnicals('XAUUSD');
+            if (gTech) {
+                preloadedTech = gTech;
+                price = gTech.regularPrice;
+                change = price - gTech.prevClose;
+                changePercent = gTech.prevClose ? (change / gTech.prevClose) * 100 : 0;
+                companyName = 'Gold Spot (XAU/USD)';
+                symbol = 'XAUUSD';
+            }
+        } else if (symbol === 'USDTHB' || symbol === 'USD/THB' || symbol === 'USDTHB=X') {
+            const fxTech = await fetchTechnicals('USDTHB=X');
+            if (fxTech) {
+                preloadedTech = fxTech;
+                price = fxTech.regularPrice;
+                change = price - fxTech.prevClose;
+                changePercent = fxTech.prevClose ? (change / fxTech.prevClose) * 100 : 0;
+                companyName = 'US Dollar / Thai Baht';
+                symbol = 'USDTHB=X';
+            }
+        } else if (isCryptoPair(symbol)) {
+            const cTech = await fetchTechnicals(symbol);
+            if (cTech) {
+                preloadedTech = cTech;
+                price = cTech.regularPrice;
+                change = price - cTech.prevClose;
+                changePercent = cTech.prevClose ? (change / cTech.prevClose) * 100 : 0;
+                companyName = `${symbol} Crypto Spot`;
+            }
+        } else if (symbol.endsWith('.BK')) {
+            const thMap = await tvScanMarket('thailand', [symbol]);
+            const thItem = thMap[symbol];
+            if (thItem && thItem.regularPrice != null) {
+                preloadedTech = thItem;
+                price = thItem.regularPrice;
+                change = thItem.change;
+                changePercent = thItem.changePct;
+                companyName = thItem.description || '';
+            }
+        } else {
+            // Query TradingView America Scanner AND CNBC Real-Time Quote in parallel (Zero CORS!)
+            const [usMap, cnbcMap] = await Promise.all([
+                tvScanMarket('america', [symbol]),
+                cnbcFetchQuotes([symbol])
+            ]);
+            const tvItem = usMap[symbol];
+            const cItem = cnbcMap[symbol];
+
+            if (tvItem && tvItem.regularPrice != null) {
+                preloadedTech = tvItem;
+                price = tvItem.regularPrice;
+                change = tvItem.change;
+                changePercent = tvItem.changePct;
+                companyName = tvItem.description || cItem?.name || '';
+            } else if (cItem && cItem.price != null) {
+                price = cItem.price;
+                change = cItem.change;
+                changePercent = cItem.changePct;
+                companyName = cItem.name || '';
+            } else {
+                // Smart cross-market fallback: check Thai SET or Crypto if user didn't toggle market
+                const thFallbackSym = symbol + '.BK';
+                const thMap = await tvScanMarket('thailand', [thFallbackSym]);
+                if (thMap[thFallbackSym] && thMap[thFallbackSym].regularPrice != null) {
+                    symbol = thFallbackSym;
+                    preloadedTech = thMap[thFallbackSym];
+                    price = preloadedTech.regularPrice;
+                    change = preloadedTech.change;
+                    changePercent = preloadedTech.changePct;
+                    companyName = preloadedTech.description || '';
                 }
             }
-        } catch(e) {
-            console.warn('Yahoo Finance search failed', e);
         }
     }
 
     if (price) {
-        // Fetch news AND technicals in parallel
         const [news, tech] = await Promise.all([
             fetchTicker(symbol),
-            fetchTechnicals(symbol),
+            preloadedTech ? Promise.resolve(preloadedTech) : fetchTechnicals(symbol),
         ]);
+        if (tech) techCache[symbol] = tech;
         
         let score = 0;
         const posWords = ['up', 'gain', 'rise', 'higher', 'buy', 'bull', 'grow', 'surge', 'soar', 'jump', 'beat', 'upgrade', 'outperform', 'profit', 'positive', 'strong', 'rally', 'advances', 'bullish', 'wins', 'adds', 'high', 'optimism', 'beat expectation'];
@@ -3529,7 +3786,7 @@ async function searchStockPrice() {
                 return `
                 <div style="padding:0.45rem 0; border-bottom:1px solid #f1f5f9; display:flex; align-items:start; gap:0.4rem;">
                     <span style="font-size:0.58rem; font-weight:700; padding:0.1rem 0.35rem; border-radius:4px; margin-top:2px; flex-shrink:0; ${badgeStyle}">${badge}</span>
-                    <a href="${esc(n.link)}" target="_blank" style="font-size:0.72rem; color:var(--text-primary); text-decoration:none; line-height:1.35; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden;">
+                    <a href="${esc(n.link)}" target="_blank" rel="noopener noreferrer" style="font-size:0.72rem; color:var(--text-primary); text-decoration:none; line-height:1.35; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden;">
                         ${esc(n.title)}
                     </a>
                 </div>`;
@@ -3548,9 +3805,9 @@ async function searchStockPrice() {
 
         const totalScore = score + (tech?.techScore ?? 0);
         let entryLow, entryHigh, entryNote;
-        const currency = symbol.endsWith('.BK') ? '฿' : '$';
+        const currency = (symbol.endsWith('.BK') || symbol === 'USDTHB=X') ? '฿' : '$';
         
-        if (tech) {
+        if (tech && tech.support30) {
             const nearestSupport = tech.support30;
             const pctFromSupport = ((price - nearestSupport) / price) * 100;
 
@@ -3636,18 +3893,21 @@ async function searchStockPrice() {
 
         const sign = change >= 0 ? '+' : '';
         const color = change >= 0 ? 'var(--accent-green)' : 'var(--accent-red)';
-        const changeText = change !== null ? `${sign}${change.toFixed(2)} (${sign}${changePercent.toFixed(2)}%)` : '';
+        const changeText = change !== null && changePercent !== null ? `${sign}${change.toFixed(2)} (${sign}${changePercent.toFixed(2)}%)` : '';
 
-        // Check if ticker already exists in portfolio
         const exists = tickers.some(t => t.symbol === symbol);
+        const safeNameArg = esc(companyName || symbol).replace(/'/g, '&#39;');
         const addBtnHtml = exists 
             ? `<span style="font-size:0.68rem; color:var(--accent-green); font-weight:600; display:flex; align-items:center; gap:0.2rem; margin-top: 0.5rem;">✔ มีในพอร์ตแล้ว</span>`
-            : `<button class="btn btn-primary" style="padding:0.35rem 0.75rem; font-size:0.72rem; margin-top: 0.5rem;" onclick="addSearchedTicker('${symbol}')">➕ เพิ่มเข้าพอร์ต</button>`;
+            : `<button class="btn btn-primary" style="padding:0.35rem 0.75rem; font-size:0.72rem; margin-top: 0.5rem;" onclick="addSearchedTicker('${esc(symbol)}', '${safeNameArg}')">➕ เพิ่มเข้าพอร์ต</button>`;
 
         resultBox.innerHTML = `
             <div style="width:100%; text-align:left; background:#fff; border:1px solid var(--border); border-radius:8px; padding:0.85rem; box-shadow:0 1px 3px rgba(0,0,0,0.02); box-sizing:border-box; display:flex; flex-direction:column; gap:0.5rem;">
                 <div>
-                    <div style="font-size:0.95rem; font-weight:700; color:var(--text-primary);">${symbol}</div>
+                    <div style="display:flex; align-items:baseline; gap:0.45rem; flex-wrap:wrap;">
+                        <span style="font-size:0.95rem; font-weight:700; color:var(--text-primary);">${esc(symbol)}</span>
+                        ${companyName ? `<span style="font-size:0.7rem; color:var(--text-muted); font-weight:500;">${esc(companyName)}</span>` : ''}
+                    </div>
                     <div style="font-size:1.6rem; font-weight:800; font-family:'Inter', monospace; margin-top:3px; color:var(--text-primary);">${currency}${price.toFixed(2)}</div>
                     ${changeText ? `<div style="font-size:0.75rem; font-weight:600; color:${color}; margin-top:1px;">${changeText}</div>` : ''}
                 </div>
@@ -3675,23 +3935,19 @@ async function searchStockPrice() {
                     </div>
                 </div>
                 
-                <!-- Tabs for News vs Chart -->
                 <div style="display:flex; border-bottom:1px solid var(--border); margin-top:0.2rem; gap:0.5rem;">
                     <button id="analysis-tab-news" class="btn" style="background:transparent; border:none; border-bottom:2px solid var(--accent-blue); border-radius:0; color:var(--accent-blue); padding:0.25rem 0.5rem; font-size:0.68rem; line-height:1;" onclick="switchAnalysisTab('news')">📰 ข่าวสารล่าสุด</button>
-                    <button id="analysis-tab-chart" class="btn" style="background:transparent; border:none; border-radius:0; color:var(--text-muted); padding:0.25rem 0.5rem; font-size:0.68rem; line-height:1;" onclick="switchAnalysisTab('chart'); loadAndRenderChart('${symbol}', _activeChartRange)">📈 กราฟราคา Real-Time</button>
+                    <button id="analysis-tab-chart" class="btn" style="background:transparent; border:none; border-radius:0; color:var(--text-muted); padding:0.25rem 0.5rem; font-size:0.68rem; line-height:1;" onclick="switchAnalysisTab('chart'); loadAndRenderChart('${esc(symbol)}', _activeChartRange)">📈 กราฟราคา Real-Time</button>
                 </div>
                 
-                <!-- Content Area -->
                 <div id="analysis-tab-content-news" style="display:${activeAnalysisTab==='news'?'block':'none'};">
                     ${newsListHtml}
                 </div>
                 
                 <div id="analysis-tab-content-chart" style="display:${activeAnalysisTab==='chart'?'block':'none'}; margin-top:0.4rem;">
-                    <!-- Period buttons -->
                     <div style="display:flex; gap:0.3rem; margin-bottom:0.4rem; flex-wrap:wrap;">
-                        ${['1D','5D','1M','3M','6M','1Y'].map(p => `<button id="chart-btn-${p}" onclick="loadAndRenderChart('${symbol}','${p}')" style="font-size:0.65rem; padding:0.2rem 0.5rem; border-radius:4px; border:1px solid var(--border); background:${p==='5D'?'var(--accent-blue)':'transparent'}; color:${p==='5D'?'#fff':'var(--text-muted)'}; cursor:pointer; font-family:Inter,sans-serif;">${p}</button>`).join('')}
+                        ${['1D','5D','1M','3M','6M','1Y'].map(p => `<button id="chart-btn-${p}" onclick="loadAndRenderChart('${esc(symbol)}','${p}')" style="font-size:0.65rem; padding:0.2rem 0.5rem; border-radius:4px; border:1px solid var(--border); background:${p==='5D'?'var(--accent-blue)':'transparent'}; color:${p==='5D'?'#fff':'var(--text-muted)'}; cursor:pointer; font-family:Inter,sans-serif;">${p}</button>`).join('')}
                     </div>
-                    <!-- Chart canvas area -->
                     <div id="yf-chart-area" style="height:160px; border:1px solid var(--border); border-radius:8px; overflow:hidden; background:#f8fafc; padding:4px;"></div>
                 </div>
             </div>`;
@@ -3700,18 +3956,20 @@ async function searchStockPrice() {
     } else {
         resultBox.innerHTML = `
             <div style="color:var(--accent-red); font-weight:600;">
-                ❌ ไม่พบข้อมูลหุ้นชื่อ "${symbol}"
+                ❌ ไม่พบข้อมูลหุ้นชื่อ "${esc(symbol)}"
             </div>`;
         analysisContent.innerHTML = `
             <div style="color:var(--text-muted); font-size:0.72rem; text-align:center; padding:1.5rem 0; width:100%;">
                 โปรดตรวจสอบตัวสะกดของสัญลักษณ์หุ้น และค้นหาใหม่อีกครั้ง
             </div>`;
     }
-}async function addSearchedTicker(symbol) {
+}
+
+async function addSearchedTicker(symbol, companyName) {
     if (tickers.some(t => t.symbol === symbol)) return;
     const newTicker = {
         symbol: symbol,
-        name: symbol,
+        name: companyName || symbol,
         sector: 'tech',
         color: getRandomColor()
     };

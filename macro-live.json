@@ -1,0 +1,176 @@
+{
+  "updatedAt": "2026-11-30T04:00:00.000Z",
+  "source": "BLS / BEA / Federal Reserve / TradingView Official Calendar",
+  "latest": [
+    {
+      "id": "pce_core",
+      "title": "Core PCE Price Index (MoM)",
+      "label": "🛒 Core PCE (รอบ ต.ค. ล่าสุด - มาตรวัดหลัก Fed)",
+      "type": "inflation",
+      "date": "2026-11-25 20:30",
+      "dateText": "พุธ 25 พ.ย. 20:30 น.",
+      "previous": "0.3%",
+      "forecast": "0.3%",
+      "actual": "0.3%",
+      "impactHtml": "<div style=\"color:#d97706; font-weight:700;\">🟡 ตามคาด MoM 0.3% (แต่ YoY เร่งขึ้นสู่ 3.3%)</div><div style=\"font-size:0.65rem; color:var(--text-secondary); margin-top:2px;\">→ เงินเฟ้อพื้นฐานยังเหนียวตัวเหนือกรอบ 2% กดดันให้ Fed ต้องคุมเข้มดอกเบี้ยต่อ</div>"
+    },
+    {
+      "id": "gdp_q3",
+      "title": "Prelim GDP Q3 (QoQ)",
+      "label": "📈 Prelim GDP Q3 (ประมาณการไตรมาส 3 รอบสอง)",
+      "type": "gdp",
+      "date": "2026-11-25 20:30",
+      "dateText": "พุธ 25 พ.ย. 20:30 น.",
+      "previous": "3.4% (Adv)",
+      "forecast": "3.5%",
+      "actual": "4.3%",
+      "impactHtml": "<div style=\"color:#059669; font-weight:700;\">🟢 เศรษฐกิจโตพุ่งแรงเกินคาด (4.3% vs คาด 3.5%)</div><div style=\"font-size:0.65rem; color:var(--text-secondary); margin-top:2px;\">→ การบริโภคและลงทุนภาคเอกชนแกร่งมาก ไร้ความเสี่ยง Recession หนุนกำไรบริษัทจดทะเบียน</div>"
+    },
+    {
+      "id": "ppi",
+      "title": "PPI (MoM)",
+      "label": "🏭 PPI (รอบ ต.ค. ล่าสุด - ดัชนีราคาผู้ผลิต MoM)",
+      "type": "inflation",
+      "date": "2026-11-13 20:30",
+      "dateText": "ศุกร์ 13 พ.ย. 20:30 น.",
+      "previous": "1.4%",
+      "forecast": "0.4%",
+      "actual": "0.3%",
+      "impactHtml": "<div style=\"color:#059669; font-weight:700;\">🟢 ชะลอตัวต่ำกว่าคาด (0.3% vs คาด 0.4%)</div><div style=\"font-size:0.65rem; color:var(--text-secondary); margin-top:2px;\">→ ต้นทุนผู้ผลิตรายเดือนชะลอลงจากเดือนก่อน (แต่ YoY ยังทรงตัวสูง 6.5% จากค่าขนส่ง)</div>"
+    },
+    {
+      "id": "cpi",
+      "title": "CPI (MoM)",
+      "label": "🏷️ CPI (รอบ ต.ค. ล่าสุด - เงินเฟ้อผู้บริโภค MoM)",
+      "type": "inflation",
+      "date": "2026-11-10 20:30",
+      "dateText": "อังคาร 10 พ.ย. 20:30 น.",
+      "previous": "0.6%",
+      "forecast": "0.3%",
+      "actual": "0.4%",
+      "impactHtml": "<div style=\"color:#dc2626; font-weight:700;\">🔴 เงินเฟ้อรายเดือนสูงกว่าคาด (0.4% vs คาด 0.3%)</div><div style=\"font-size:0.65rem; color:var(--text-secondary); margin-top:2px;\">→ Core CPI +0.3% แรงกดดันจากที่อยู่อาศัยและพลังงาน ทำให้ Fed ยังคงท่าทีระมัดระวัง</div>"
+    },
+    {
+      "id": "nfp",
+      "title": "Non-Farm Employment Change",
+      "label": "💼 Non-Farm Payrolls (รอบ ต.ค. ล่าสุด)",
+      "type": "employment",
+      "date": "2026-11-06 20:30",
+      "dateText": "ศุกร์ 6 พ.ย. 20:30 น.",
+      "previous": "60K",
+      "forecast": "65K",
+      "actual": "165K",
+      "impactHtml": "<div style=\"color:#d97706; font-weight:700;\">🟡 จ้างงานพุ่งแรงเกินคาดมาก (165K vs คาด 65K)</div><div style=\"font-size:0.65rem; color:var(--text-secondary); margin-top:2px;\">→ ตลาดแรงงานแข็งแกร่งเกินคาด ลดความจำเป็นที่ Fed ต้องผ่อนคลายนโยบายการเงิน</div>"
+    },
+    {
+      "id": "unemp",
+      "title": "Unemployment Rate",
+      "label": "👥 Unemployment Rate (รอบ ต.ค. ล่าสุด)",
+      "type": "unemployment",
+      "date": "2026-11-06 20:30",
+      "dateText": "ศุกร์ 6 พ.ย. 20:30 น.",
+      "previous": "4.2%",
+      "forecast": "4.2%",
+      "actual": "4.1%",
+      "impactHtml": "<div style=\"color:#059669; font-weight:700;\">🟢 ว่างงานลดลงสู่ 4.1% (ดีกว่าคาด 4.2%)</div><div style=\"font-size:0.65rem; color:var(--text-secondary); margin-top:2px;\">→ ยืนยันตลาดแรงงานสหรัฐฯ แข็งแกร่งในกรอบสมดุล ไร้สัญญาณเศรษฐกิจถดถอย</div>"
+    },
+    {
+      "id": "fomc",
+      "title": "Federal Funds Rate / FOMC",
+      "label": "🏛️ FOMC Meeting & Fed Interest Rate Decision",
+      "type": "fomc",
+      "date": "2026-10-29 01:00",
+      "dateText": "พฤหัส 29 ต.ค. 01:00 น.",
+      "previous": "3.75%-4.00%",
+      "forecast": "3.75%-4.00%",
+      "actual": "3.75%-4.00%",
+      "impactHtml": "<div style=\"color:#d97706; font-weight:700;\">🟡 มติ 10-2 คงดอกเบี้ยนโยบายที่ 3.75%-4.00%</div><div style=\"font-size:0.65rem; color:var(--text-secondary); margin-top:2px;\">→ กรรมการ 2 ท่านโหวตหนุนขึ้นดอกเบี้ย +0.25% จับตาการประชุม ธ.ค. อย่างใกล้ชิด</div>"
+    }
+  ],
+  "upcoming": [
+    {
+      "id": "nfp_next",
+      "title": "Non-Farm Employment Change",
+      "label": "💼 Non-Farm Payrolls รอบพฤศจิกายน (การจ้างงานนอกภาคเกษตร)",
+      "type": "employment",
+      "date": "2026-12-04 20:30",
+      "dateText": "ศุกร์ 4 ธ.ค. 20:30 น.",
+      "previous": "165K",
+      "forecast": "90K",
+      "actual": null,
+      "impactHtml": "<span style=\"color:var(--text-muted);\">⏳ รอกระทรวงแรงงานประกาศ (ถ้าชะลอตัวลงตามคาด = ลดแรงกดดันดอกเบี้ย Fed 🟢)</span>"
+    },
+    {
+      "id": "unemp_next",
+      "title": "Unemployment Rate",
+      "label": "👥 Unemployment Rate รอบพฤศจิกายน (อัตราการว่างงาน)",
+      "type": "unemployment",
+      "date": "2026-12-04 20:30",
+      "dateText": "ศุกร์ 4 ธ.ค. 20:30 น.",
+      "previous": "4.1%",
+      "forecast": "4.1%",
+      "actual": null,
+      "impactHtml": "<span style=\"color:var(--text-muted);\">⏳ รอกระทรวงแรงงานประกาศ (ตลาดคาดทรงตัวที่ 4.1% ก่อนประชุม FOMC)</span>"
+    },
+    {
+      "id": "fomc_next",
+      "title": "Federal Funds Rate / FOMC Meeting",
+      "label": "🏛️ FOMC Meeting & ดอกเบี้ยนโยบาย Fed (รอบ ธ.ค. + Dot Plot)",
+      "type": "fomc",
+      "date": "2026-12-10 02:00",
+      "dateText": "พฤหัส 10 ธ.ค. 02:00 น.",
+      "previous": "3.75%-4.00%",
+      "forecast": "4.00%-4.25%",
+      "actual": null,
+      "impactHtml": "<span style=\"color:#d97706; font-weight:600;\">⏳ รอผลการประชุม &amp; Dot Plot (ตลาดให้น้ำหนักโอกาสปรับขึ้นสู่ 4.00%-4.25% จากเงินเฟ้อเหนียวตัว ⚠️)</span>"
+    },
+    {
+      "id": "cpi_next",
+      "title": "CPI (YoY)",
+      "label": "🏷️ CPI รอบพฤศจิกายน (ดัชนีราคาผู้บริโภค - เงินเฟ้อทั่วไป YoY)",
+      "type": "inflation",
+      "date": "2026-12-10 20:30",
+      "dateText": "พฤหัส 10 ธ.ค. 20:30 น.",
+      "previous": "3.7%",
+      "forecast": "3.9%",
+      "actual": null,
+      "impactHtml": "<span style=\"color:var(--text-muted);\">⏳ รอประกาศ (ถ้า &lt; 3.9% = คลายความกังวลเงินเฟ้อ หนุนตลาดหุ้น &amp; ทองคำ 🟢)</span>"
+    },
+    {
+      "id": "ppi_next",
+      "title": "PPI (MoM)",
+      "label": "🏭 PPI รอบพฤศจิกายน (ดัชนีราคาผู้ผลิต - เงินเฟ้อโรงงาน MoM)",
+      "type": "inflation",
+      "date": "2026-12-15 20:30",
+      "dateText": "อังคาร 15 ธ.ค. 20:30 น.",
+      "previous": "0.3%",
+      "forecast": "0.3%",
+      "actual": null,
+      "impactHtml": "<span style=\"color:var(--text-muted);\">⏳ รอประกาศ (ถ้าชะลอตัวต่ำกว่า 0.3% = ลดแรงกดดันต้นทุนการผลิต 🟢)</span>"
+    },
+    {
+      "id": "gdp_q3_prelim",
+      "title": "Final GDP Q3 (QoQ)",
+      "label": "📈 Final GDP Q3 (ประมาณการไตรมาส 3 รอบสุดท้าย)",
+      "type": "gdp",
+      "date": "2026-12-23 20:30",
+      "dateText": "พุธ 23 ธ.ค. 20:30 น.",
+      "previous": "4.3%",
+      "forecast": "4.3%",
+      "actual": null,
+      "impactHtml": "<span style=\"color:var(--text-muted);\">⏳ รอกระทรวงพาณิชย์ประกาศยืนยัน GDP ไตรมาส 3 รอบสุดท้าย</span>"
+    },
+    {
+      "id": "pce_core_next",
+      "title": "Core PCE Price Index (MoM)",
+      "label": "🛒 Core PCE รอบพฤศจิกายน (มาตรวัดเงินเฟ้อหลักของ Fed MoM)",
+      "type": "inflation",
+      "date": "2026-12-23 20:30",
+      "dateText": "พุธ 23 ธ.ค. 20:30 น.",
+      "previous": "0.3%",
+      "forecast": "0.3%",
+      "actual": null,
+      "impactHtml": "<span style=\"color:var(--text-muted);\">⏳ รอประกาศ (ถ้า &lt; 0.3% = สัญญาณบวกคลายแรงกดดันดอกเบี้ยต้นปีหน้า 🟢)</span>"
+    }
+  ]
+}
