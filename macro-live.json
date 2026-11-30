@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-11-30T04:00:00.000Z",
+  "updatedAt": "2026-11-30T19:29:50.716Z",
   "source": "BLS / BEA / Federal Reserve / TradingView Official Calendar",
   "latest": [
     {
@@ -155,7 +155,7 @@
       "type": "gdp",
       "date": "2026-12-23 20:30",
       "dateText": "พุธ 23 ธ.ค. 20:30 น.",
-      "previous": "4.3%",
+      "previous": "2.2%",
       "forecast": "4.3%",
       "actual": null,
       "impactHtml": "<span style=\"color:var(--text-muted);\">⏳ รอกระทรวงพาณิชย์ประกาศยืนยัน GDP ไตรมาส 3 รอบสุดท้าย</span>"
