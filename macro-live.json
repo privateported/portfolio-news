@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-08T05:10:37.016Z",
+  "updatedAt": "2026-12-08T18:47:12.124Z",
   "source": "BLS / BEA / Federal Reserve / TradingView Official Calendar",
   "latest": [
     {
@@ -87,30 +87,6 @@
   ],
   "upcoming": [
     {
-      "id": "nfp_next",
-      "title": "Non-Farm Employment Change",
-      "label": "💼 Non-Farm Payrolls รอบพฤศจิกายน (การจ้างงานนอกภาคเกษตร)",
-      "type": "employment",
-      "date": "2026-12-04 20:30",
-      "dateText": "ศุกร์ 4 ธ.ค. 20:30 น.",
-      "previous": "165K",
-      "forecast": "90K",
-      "actual": null,
-      "impactHtml": "<span style=\"color:var(--text-muted);\">⏳ รอกระทรวงแรงงานประกาศ (ถ้าชะลอตัวลงตามคาด = ลดแรงกดดันดอกเบี้ย Fed 🟢)</span>"
-    },
-    {
-      "id": "unemp_next",
-      "title": "Unemployment Rate",
-      "label": "👥 Unemployment Rate รอบพฤศจิกายน (อัตราการว่างงาน)",
-      "type": "unemployment",
-      "date": "2026-12-04 20:30",
-      "dateText": "ศุกร์ 4 ธ.ค. 20:30 น.",
-      "previous": "4.1%",
-      "forecast": "4.1%",
-      "actual": null,
-      "impactHtml": "<span style=\"color:var(--text-muted);\">⏳ รอกระทรวงแรงงานประกาศ (ตลาดคาดทรงตัวที่ 4.1% ก่อนประชุม FOMC)</span>"
-    },
-    {
       "id": "fomc_next",
       "title": "Federal Funds Rate / FOMC Meeting",
       "label": "🏛️ FOMC Meeting & ดอกเบี้ยนโยบาย Fed (รอบ ธ.ค. + Dot Plot)",
@@ -169,6 +145,28 @@
       "forecast": "0.2%",
       "actual": null,
       "impactHtml": "<span style=\"color:var(--text-muted);\">⏳ รอประกาศ (ถ้า &lt; 0.3% = สัญญาณบวกคลายแรงกดดันดอกเบี้ยต้นปีหน้า 🟢)</span>"
+    },
+    {
+      "id": "nfp_next",
+      "title": "Non-Farm Employment Change",
+      "label": "💼 Non-Farm Payrolls รอบ Dec. 2026 (การจ้างงานนอกภาคเกษตร)",
+      "type": "employment",
+      "date": "2027-01-08 20:30",
+      "dateText": "ศุกร์ 8 ม.ค. 20:30 น.",
+      "previous": "-6K",
+      "forecast": "90K",
+      "actual": null
+    },
+    {
+      "id": "unemp_next",
+      "title": "Unemployment Rate",
+      "label": "👥 Unemployment Rate รอบ Dec. 2026 (อัตราการว่างงาน)",
+      "type": "unemployment",
+      "date": "2027-01-08 20:30",
+      "dateText": "ศุกร์ 8 ม.ค. 20:30 น.",
+      "previous": "4%",
+      "forecast": "4.1%",
+      "actual": null
     }
   ]
 }
