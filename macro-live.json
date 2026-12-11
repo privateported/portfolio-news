@@ -1,7 +1,18 @@
 {
-  "updatedAt": "2026-12-10T10:30:41.038Z",
+  "updatedAt": "2026-12-11T05:58:36.173Z",
   "source": "BLS / BEA / Federal Reserve / TradingView Official Calendar",
   "latest": [
+    {
+      "id": "cpi",
+      "title": "CPI (MoM)",
+      "label": "🏷️ CPI (รอบ Nov. 2026 - เงินเฟ้อผู้บริโภค YoY)",
+      "type": "inflation",
+      "date": "2026-12-10 20:30",
+      "dateText": "พฤหัส 10 ธ.ค. 20:30 น.",
+      "previous": "3.7%",
+      "forecast": "3.7%",
+      "actual": "3.7%"
+    },
     {
       "id": "fomc",
       "title": "Federal Funds Rate / FOMC",
@@ -70,18 +81,6 @@
       "forecast": "0.4%",
       "actual": "0.3%",
       "impactHtml": "<div style=\"color:#059669; font-weight:700;\">🟢 ชะลอตัวต่ำกว่าคาด (0.3% vs คาด 0.4%)</div><div style=\"font-size:0.65rem; color:var(--text-secondary); margin-top:2px;\">→ ต้นทุนผู้ผลิตรายเดือนชะลอลงจากเดือนก่อน (แต่ YoY ยังทรงตัวสูง 6.5% จากค่าขนส่ง)</div>"
-    },
-    {
-      "id": "cpi",
-      "title": "CPI (MoM)",
-      "label": "🏷️ CPI (รอบ ต.ค. ล่าสุด - เงินเฟ้อผู้บริโภค MoM)",
-      "type": "inflation",
-      "date": "2026-11-10 20:30",
-      "dateText": "อังคาร 10 พ.ย. 20:30 น.",
-      "previous": "0.6%",
-      "forecast": "0.3%",
-      "actual": "0.4%",
-      "impactHtml": "<div style=\"color:#dc2626; font-weight:700;\">🔴 เงินเฟ้อรายเดือนสูงกว่าคาด (0.4% vs คาด 0.3%)</div><div style=\"font-size:0.65rem; color:var(--text-secondary); margin-top:2px;\">→ Core CPI +0.3% แรงกดดันจากที่อยู่อาศัยและพลังงาน ทำให้ Fed ยังคงท่าทีระมัดระวัง</div>"
     }
   ],
   "upcoming": [
