@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-12T14:55:18.589Z",
+  "updatedAt": "2026-12-13T06:30:49.299Z",
   "source": "BLS / BEA / Federal Reserve / TradingView Official Calendar",
   "latest": [
     {
@@ -116,7 +116,7 @@
       "date": "2026-12-15 20:30",
       "dateText": "อังคาร 15 ธ.ค. 20:30 น.",
       "previous": "0.3%",
-      "forecast": "-0.1%",
+      "forecast": "-0.2%",
       "actual": null,
       "impactHtml": "<span style=\"color:var(--text-muted);\">⏳ รอประกาศ (ถ้าชะลอตัวต่ำกว่า 0.3% = ลดแรงกดดันต้นทุนการผลิต 🟢)</span>"
     },
