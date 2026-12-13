@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-13T06:30:49.299Z",
+  "updatedAt": "2026-12-13T23:54:57.261Z",
   "source": "BLS / BEA / Federal Reserve / TradingView Official Calendar",
   "latest": [
     {
@@ -97,18 +97,6 @@
       "impactHtml": "<span style=\"color:#d97706; font-weight:600;\">⏳ รอผลการประชุม &amp; Dot Plot (ตลาดให้น้ำหนักโอกาสปรับขึ้นสู่ 4.00%-4.25% จากเงินเฟ้อเหนียวตัว ⚠️)</span>"
     },
     {
-      "id": "cpi_next",
-      "title": "CPI (YoY)",
-      "label": "🏷️ CPI รอบพฤศจิกายน (ดัชนีราคาผู้บริโภค - เงินเฟ้อทั่วไป YoY)",
-      "type": "inflation",
-      "date": "2026-12-10 20:30",
-      "dateText": "พฤหัส 10 ธ.ค. 20:30 น.",
-      "previous": "3.7%",
-      "forecast": "3.7%",
-      "actual": null,
-      "impactHtml": "<span style=\"color:var(--text-muted);\">⏳ รอประกาศ (ถ้า &lt; 3.9% = คลายความกังวลเงินเฟ้อ หนุนตลาดหุ้น &amp; ทองคำ 🟢)</span>"
-    },
-    {
       "id": "ppi_next",
       "title": "PPI (MoM)",
       "label": "🏭 PPI รอบพฤศจิกายน (ดัชนีราคาผู้ผลิต - เงินเฟ้อโรงงาน MoM)",
@@ -164,6 +152,17 @@
       "dateText": "ศุกร์ 8 ม.ค. 20:30 น.",
       "previous": "4%",
       "forecast": "4.1%",
+      "actual": null
+    },
+    {
+      "id": "cpi_next",
+      "title": "CPI (YoY)",
+      "label": "🏷️ CPI รอบ Dec. 2026 (ดัชนีราคาผู้บริโภค MoM)",
+      "type": "inflation",
+      "date": "2027-01-13 20:30",
+      "dateText": "พุธ 13 ม.ค. 20:30 น.",
+      "previous": "-0.1%",
+      "forecast": "3.7%",
       "actual": null
     }
   ]
