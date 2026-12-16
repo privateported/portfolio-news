@@ -1,7 +1,18 @@
 {
-  "updatedAt": "2026-12-15T12:48:48.191Z",
+  "updatedAt": "2026-12-16T06:06:39.277Z",
   "source": "BLS / BEA / Federal Reserve / TradingView Official Calendar",
   "latest": [
+    {
+      "id": "ppi",
+      "title": "PPI (MoM)",
+      "label": "🏭 PPI (รอบ Nov. 2026 - ดัชนีราคาผู้ผลิต MoM)",
+      "type": "inflation",
+      "date": "2026-12-15 20:30",
+      "dateText": "อังคาร 15 ธ.ค. 20:30 น.",
+      "previous": "0.1%",
+      "forecast": "-0.2%",
+      "actual": "-0.1%"
+    },
     {
       "id": "cpi",
       "title": "CPI (MoM)",
@@ -69,18 +80,6 @@
       "forecast": "3.5%",
       "actual": "4.3%",
       "impactHtml": "<div style=\"color:#059669; font-weight:700;\">🟢 เศรษฐกิจโตพุ่งแรงเกินคาด (4.3% vs คาด 3.5%)</div><div style=\"font-size:0.65rem; color:var(--text-secondary); margin-top:2px;\">→ การบริโภคและลงทุนภาคเอกชนแกร่งมาก ไร้ความเสี่ยง Recession หนุนกำไรบริษัทจดทะเบียน</div>"
-    },
-    {
-      "id": "ppi",
-      "title": "PPI (MoM)",
-      "label": "🏭 PPI (รอบ ต.ค. ล่าสุด - ดัชนีราคาผู้ผลิต MoM)",
-      "type": "inflation",
-      "date": "2026-11-13 20:30",
-      "dateText": "ศุกร์ 13 พ.ย. 20:30 น.",
-      "previous": "1.4%",
-      "forecast": "0.4%",
-      "actual": "0.3%",
-      "impactHtml": "<div style=\"color:#059669; font-weight:700;\">🟢 ชะลอตัวต่ำกว่าคาด (0.3% vs คาด 0.4%)</div><div style=\"font-size:0.65rem; color:var(--text-secondary); margin-top:2px;\">→ ต้นทุนผู้ผลิตรายเดือนชะลอลงจากเดือนก่อน (แต่ YoY ยังทรงตัวสูง 6.5% จากค่าขนส่ง)</div>"
     }
   ],
   "upcoming": [
@@ -95,18 +94,6 @@
       "forecast": "4.00%-4.25%",
       "actual": null,
       "impactHtml": "<span style=\"color:#d97706; font-weight:600;\">⏳ รอผลการประชุม &amp; Dot Plot (ตลาดให้น้ำหนักโอกาสปรับขึ้นสู่ 4.00%-4.25% จากเงินเฟ้อเหนียวตัว ⚠️)</span>"
-    },
-    {
-      "id": "ppi_next",
-      "title": "PPI (MoM)",
-      "label": "🏭 PPI รอบพฤศจิกายน (ดัชนีราคาผู้ผลิต - เงินเฟ้อโรงงาน MoM)",
-      "type": "inflation",
-      "date": "2026-12-15 20:30",
-      "dateText": "อังคาร 15 ธ.ค. 20:30 น.",
-      "previous": "0.3%",
-      "forecast": "-0.2%",
-      "actual": null,
-      "impactHtml": "<span style=\"color:var(--text-muted);\">⏳ รอประกาศ (ถ้าชะลอตัวต่ำกว่า 0.3% = ลดแรงกดดันต้นทุนการผลิต 🟢)</span>"
     },
     {
       "id": "gdp_q3_prelim",
@@ -163,6 +150,17 @@
       "dateText": "พุธ 13 ม.ค. 20:30 น.",
       "previous": "-0.1%",
       "forecast": "3.7%",
+      "actual": null
+    },
+    {
+      "id": "ppi_next",
+      "title": "PPI (MoM)",
+      "label": "🏭 PPI รอบ Dec. 2026 (ดัชนีราคาผู้ผลิต - เงินเฟ้อโรงงาน MoM)",
+      "type": "inflation",
+      "date": "2027-01-14 20:30",
+      "dateText": "พฤหัส 14 ม.ค. 20:30 น.",
+      "previous": "-0.1%",
+      "forecast": "-0.2%",
       "actual": null
     }
   ]
