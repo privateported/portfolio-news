@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-18T17:52:45.374Z",
+  "updatedAt": "2026-12-18T22:11:23.218Z",
   "source": "BLS / BEA / Federal Reserve / TradingView Official Calendar",
   "latest": [
     {
@@ -127,7 +127,7 @@
       "date": "2027-01-08 20:30",
       "dateText": "ศุกร์ 8 ม.ค. 20:30 น.",
       "previous": "-6K",
-      "forecast": "90K",
+      "forecast": "75K",
       "actual": null
     },
     {
