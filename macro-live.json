@@ -1,7 +1,29 @@
 {
-  "updatedAt": "2026-12-23T11:38:26.641Z",
+  "updatedAt": "2026-12-23T19:08:36.162Z",
   "source": "BLS / BEA / Federal Reserve / TradingView Official Calendar",
   "latest": [
+    {
+      "id": "pce_core",
+      "title": "Core PCE Price Index (MoM)",
+      "label": "🛒 Core PCE (รอบ Nov. 2026 - มาตรวัดหลัก Fed)",
+      "type": "inflation",
+      "date": "2026-12-23 20:30",
+      "dateText": "พุธ 23 ธ.ค. 20:30 น.",
+      "previous": "0.3%",
+      "forecast": "0.2%",
+      "actual": "0.2%"
+    },
+    {
+      "id": "gdp_q3",
+      "title": "Prelim GDP Q3 (QoQ)",
+      "label": "📈 US GDP (Q3 2026 - อัตราเติบโตเศรษฐกิจ QoQ)",
+      "type": "gdp",
+      "date": "2026-12-23 20:30",
+      "dateText": "พุธ 23 ธ.ค. 20:30 น.",
+      "previous": "2.2%",
+      "forecast": "4.3%",
+      "actual": "4.3%"
+    },
     {
       "id": "ppi",
       "title": "PPI (MoM)",
@@ -56,30 +78,6 @@
       "previous": "4.1%",
       "forecast": "4.1%",
       "actual": "4%"
-    },
-    {
-      "id": "pce_core",
-      "title": "Core PCE Price Index (MoM)",
-      "label": "🛒 Core PCE (รอบ ต.ค. ล่าสุด - มาตรวัดหลัก Fed)",
-      "type": "inflation",
-      "date": "2026-11-25 20:30",
-      "dateText": "พุธ 25 พ.ย. 20:30 น.",
-      "previous": "0.3%",
-      "forecast": "0.3%",
-      "actual": "0.3%",
-      "impactHtml": "<div style=\"color:#d97706; font-weight:700;\">🟡 ตามคาด MoM 0.3% (แต่ YoY เร่งขึ้นสู่ 3.3%)</div><div style=\"font-size:0.65rem; color:var(--text-secondary); margin-top:2px;\">→ เงินเฟ้อพื้นฐานยังเหนียวตัวเหนือกรอบ 2% กดดันให้ Fed ต้องคุมเข้มดอกเบี้ยต่อ</div>"
-    },
-    {
-      "id": "gdp_q3",
-      "title": "Prelim GDP Q3 (QoQ)",
-      "label": "📈 Prelim GDP Q3 (ประมาณการไตรมาส 3 รอบสอง)",
-      "type": "gdp",
-      "date": "2026-11-25 20:30",
-      "dateText": "พุธ 25 พ.ย. 20:30 น.",
-      "previous": "3.4% (Adv)",
-      "forecast": "3.5%",
-      "actual": "4.3%",
-      "impactHtml": "<div style=\"color:#059669; font-weight:700;\">🟢 เศรษฐกิจโตพุ่งแรงเกินคาด (4.3% vs คาด 3.5%)</div><div style=\"font-size:0.65rem; color:var(--text-secondary); margin-top:2px;\">→ การบริโภคและลงทุนภาคเอกชนแกร่งมาก ไร้ความเสี่ยง Recession หนุนกำไรบริษัทจดทะเบียน</div>"
     }
   ],
   "upcoming": [
@@ -127,7 +125,7 @@
       "date": "2027-01-08 20:30",
       "dateText": "ศุกร์ 8 ม.ค. 20:30 น.",
       "previous": "-6K",
-      "forecast": "63K",
+      "forecast": "70K",
       "actual": null
     },
     {
