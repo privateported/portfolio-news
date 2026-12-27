@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-27T17:00:09.518Z",
+  "updatedAt": "2026-12-27T22:28:23.636Z",
   "source": "BLS / BEA / Federal Reserve / TradingView Official Calendar",
   "latest": [
     {
@@ -82,18 +82,6 @@
   ],
   "upcoming": [
     {
-      "id": "fomc_next",
-      "title": "Federal Funds Rate / FOMC Meeting",
-      "label": "🏛️ FOMC Meeting & ดอกเบี้ยนโยบาย Fed (รอบ ธ.ค. + Dot Plot)",
-      "type": "fomc",
-      "date": "2026-12-10 02:00",
-      "dateText": "พฤหัส 10 ธ.ค. 02:00 น.",
-      "previous": "3.75%-4.00%",
-      "forecast": "4.00%-4.25%",
-      "actual": null,
-      "impactHtml": "<span style=\"color:#d97706; font-weight:600;\">⏳ รอผลการประชุม &amp; Dot Plot (ตลาดให้น้ำหนักโอกาสปรับขึ้นสู่ 4.00%-4.25% จากเงินเฟ้อเหนียวตัว ⚠️)</span>"
-    },
-    {
       "id": "gdp_q3_prelim",
       "title": "Final GDP Q3 (QoQ)",
       "label": "📈 Final GDP Q3 (ประมาณการไตรมาส 3 รอบสุดท้าย)",
@@ -159,6 +147,17 @@
       "dateText": "พฤหัส 14 ม.ค. 20:30 น.",
       "previous": "-0.1%",
       "forecast": "-0.2%",
+      "actual": null
+    },
+    {
+      "id": "fomc_next",
+      "title": "Federal Funds Rate / FOMC Meeting",
+      "label": "🏛️ FOMC Meeting & ดอกเบี้ยนโยบาย Fed (รอบถัดไป)",
+      "type": "fomc",
+      "date": "2027-01-28 02:00",
+      "dateText": "พฤหัส 28 ม.ค. 02:00 น.",
+      "previous": "3.75%-4.00%",
+      "forecast": "4.00%-4.25%",
       "actual": null
     }
   ]
